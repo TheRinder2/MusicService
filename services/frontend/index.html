@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BeatQuest - AI Music Recommendations</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>BeatQuest <span>AI</span></h1>
+            <div class="user-select">
+                <label for="user-id">User ID:</label>
+                <input type="number" id="user-id" value="1">
+                <button id="load-btn">Get Recommendations</button>
+            </div>
+        </header>
+
+        <main>
+            <section class="results-section">
+                <h2>Your Personalized Recommendations</h2>
+                <div id="recommendations-container" class="grid">
+                    <!-- Recommendations will be injected here -->
+                    <p class="placeholder">Select a user to see tailored music suggestions.</p>
+                </div>
+            </section>
+
+            <section class="tracks-section">
+                <h2>Explore Music Catalog</h2>
+                <div id="catalog-container" class="grid">
+                    <!-- All tracks will be injected here -->
+                </div>
+            </section>
+        </main>
+    </div>
+    <!-- Конфигурация приложения (инъектируется из переменных окружения) -->
+    <script>
+        window.API_CONFIG = {
+            GATEWAY_URL: window.location.origin,
+            RECOMMENDATION_URL: '/api/recommendations',
+            MUSIC_URL: '/api/music',
+            USERS_URL: '/api/users'
+        };
+    </script>
+    <script src="app.js"></script>
+</body>
+</html>

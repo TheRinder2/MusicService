@@ -1,0 +1,123 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: music_reco_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+  music-service:
+    build: ./services/music_service
+    container_name: music_service
+    environment:
+      DATABASE_URL: ${MUSIC_DATABASE_URL}
+      PORT: ${MUSIC_SERVICE_PORT}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:${MUSIC_SERVICE_PORT}/docs" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - app-network
+
+  user-service:
+    build: ./services/user_service
+    container_name: user_service
+    environment:
+      DATABASE_URL: ${USER_DATABASE_URL}
+      PORT: ${USER_SERVICE_PORT}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:${USER_SERVICE_PORT}/docs" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - app-network
+
+  recommendation-service:
+    build: ./services/recommendation_service
+    container_name: recommendation_service
+    environment:
+      USER_SERVICE_URL: http://${USER_SERVICE_HOST}
+      MUSIC_SERVICE_URL: http://${MUSIC_SERVICE_HOST}
+      PORT: ${RECOMMENDATION_SERVICE_PORT}
+    depends_on:
+      music-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:${RECOMMENDATION_SERVICE_PORT}/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - app-network
+
+  frontend:
+    build: ./services/frontend
+    container_name: frontend
+    environment:
+      PORT: ${FRONTEND_PORT}
+    ports:
+      - "8080:80"
+
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "--spider", "http://localhost:80" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - app-network
+
+  # API Gateway - единая точка входа для всех запросов
+  api-gateway:
+    image: nginx:1.27-alpine
+    container_name: api_gateway
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    depends_on:
+      recommendation-service:
+        condition: service_healthy
+      music-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "--spider", "http://localhost/" ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - app-network
+
+volumes:
+  postgres_data:
+
+
+networks:
+  app-network:
+    driver: bridge

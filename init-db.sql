@@ -1,0 +1,2 @@
+CREATE DATABASE music_db;
+CREATE DATABASE user_db;
