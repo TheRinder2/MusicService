@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import { PlayIcon, HeartIcon, PlusIcon } from '../Icons';
-import { playlists, albums, artists, tracks } from '../../data/mockData';
+import { albums, artists, tracks } from '../../data/mockData';
 
 const tabs = [
   { id: 'playlists', label: 'Плейлисты' },
@@ -10,52 +10,12 @@ const tabs = [
   { id: 'liked',     label: 'Любимые'   },
 ];
 
-function PlaylistRow({ pl }) {
-  return (
-    <div className="library-row">
-      <AlbumArt gradientIndex={pl.gradient} size="md" />
-      <div className="library-row-info">
-        <span className="library-row-title">{pl.name}</span>
-        <span className="library-row-meta">Плейлист · {pl.trackCount} треков</span>
-      </div>
-      <button className="icon-btn library-play">
-        <PlayIcon size={18} />
-      </button>
-    </div>
-  );
-}
-
-function AlbumRow({ album }) {
-  return (
-    <div className="library-row">
-      <AlbumArt gradientIndex={album.gradient} size="md" />
-      <div className="library-row-info">
-        <span className="library-row-title">{album.title}</span>
-        <span className="library-row-meta">Альбом · {album.artist} · {album.year}</span>
-      </div>
-      <button className="icon-btn library-play">
-        <PlayIcon size={18} />
-      </button>
-    </div>
-  );
-}
-
-function ArtistRow({ artist }) {
-  return (
-    <div className="library-row">
-      <AlbumArt gradientIndex={artist.gradient} size="md" rounded />
-      <div className="library-row-info">
-        <span className="library-row-title">{artist.name}</span>
-        <span className="library-row-meta">Артист · {artist.followers} слушателей</span>
-      </div>
-    </div>
-  );
-}
-
-export default function LibraryView({ likedTracks, onPlay, currentTrack, isPlaying }) {
+export default function LibraryView({
+  likedTracks, onPlay, currentTrack, isPlaying,
+  playlists, onOpenPlaylist, onCreatePlaylist, onNavigate,
+}) {
   const [activeTab, setActiveTab] = useState('playlists');
-
-  const likedTracksList = tracks.filter(t => likedTracks.has(t.id));
+  const likedList = tracks.filter(t => likedTracks.has(t.id));
 
   return (
     <div className="library-view">
@@ -68,53 +28,132 @@ export default function LibraryView({ likedTracks, onPlay, currentTrack, isPlayi
             onClick={() => setActiveTab(tab.id)}
           >
             {tab.label}
-            {tab.id === 'liked' && (
-              <span className="tab-badge">{likedTracksList.length}</span>
+            {tab.id === 'liked' && likedList.length > 0 && (
+              <span className="tab-badge">{likedList.length}</span>
             )}
           </button>
         ))}
-
-        {/* Кнопка создания нового плейлиста */}
-        <button className="create-playlist-btn">
-          <PlusIcon size={16} />
-          Новый плейлист
+        <button className="create-playlist-btn" onClick={onCreatePlaylist}>
+          <PlusIcon size={16} /> Новый плейлист
         </button>
       </div>
 
       {/* Контент */}
       <div className="library-content">
+
+        {/* ── Плейлисты ── */}
         {activeTab === 'playlists' && (
           <div className="library-list">
-            {playlists.map(pl => <PlaylistRow key={pl.id} pl={pl} />)}
+            {/* Кнопка создания первой строкой */}
+            <div
+              className="library-row library-create-row"
+              onClick={onCreatePlaylist}
+              style={{ cursor: 'pointer' }}
+            >
+              <div className="library-create-icon">
+                <PlusIcon size={24} style={{ color: 'var(--accent)' }} />
+              </div>
+              <div className="library-row-info">
+                <span className="library-row-title" style={{ color: 'var(--accent)' }}>Создать плейлист</span>
+                <span className="library-row-meta">Добавьте свою коллекцию</span>
+              </div>
+            </div>
+
+            {playlists.map(pl => (
+              <div
+                key={pl.id}
+                className="library-row"
+                onClick={() => onOpenPlaylist(pl)}
+                style={{ cursor: 'pointer' }}
+              >
+                <AlbumArt gradientIndex={pl.gradient} size="md" />
+                <div className="library-row-info">
+                  <span className="library-row-title">{pl.name}</span>
+                  <span className="library-row-meta">Плейлист · {pl.tracks?.length ?? pl.trackCount} треков</span>
+                </div>
+                <button
+                  className="icon-btn library-play"
+                  onClick={e => {
+                    e.stopPropagation();
+                    if (pl.tracks?.length) onPlay(pl.tracks[0], pl.tracks);
+                  }}
+                  title="Воспроизвести"
+                >
+                  <PlayIcon size={18} />
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
+        {/* ── Альбомы ── */}
         {activeTab === 'albums' && (
           <div className="library-list">
-            {albums.map(al => <AlbumRow key={al.id} album={al} />)}
+            {albums.map(al => (
+              <div
+                key={al.id}
+                className="library-row"
+                onClick={() => onNavigate('album', al)}
+                style={{ cursor: 'pointer' }}
+              >
+                <AlbumArt gradientIndex={al.gradient} size="md" />
+                <div className="library-row-info">
+                  <span className="library-row-title">{al.title}</span>
+                  <span className="library-row-meta">Альбом · {al.artist} · {al.year}</span>
+                </div>
+                <button className="icon-btn library-play" title="Воспроизвести"
+                  onClick={e => {
+                    e.stopPropagation();
+                    const t = tracks.filter(t => t.album === al.title);
+                    if (t.length) onPlay(t[0], t);
+                  }}>
+                  <PlayIcon size={18} />
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
+        {/* ── Артисты ── */}
         {activeTab === 'artists' && (
           <div className="library-list">
-            {artists.map(ar => <ArtistRow key={ar.id} artist={ar} />)}
+            {artists.map(ar => (
+              <div
+                key={ar.id}
+                className="library-row"
+                onClick={() => onNavigate('artist', ar)}
+                style={{ cursor: 'pointer' }}
+              >
+                <AlbumArt gradientIndex={ar.gradient} size="md" rounded />
+                <div className="library-row-info">
+                  <span className="library-row-title">{ar.name}</span>
+                  <span className="library-row-meta">Артист · {ar.followers} слушателей</span>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 
+        {/* ── Любимые ── */}
         {activeTab === 'liked' && (
           <div className="library-list">
-            {likedTracksList.length === 0 ? (
+            {likedList.length === 0 ? (
               <div className="empty-state">
                 <HeartIcon size={48} style={{ color: 'var(--text-muted)', marginBottom: 16 }} />
-                <p>Вы ещё не добавили любимые треки</p>
-                <p style={{ fontSize: 14, color: 'var(--text-muted)', marginTop: 8 }}>
-                  Нажмите ♥ рядом с любым треком
-                </p>
+                <p>Нажмите ♥ рядом с любым треком</p>
               </div>
             ) : (
-              likedTracksList.map(track => (
-                <div key={track.id} className="library-row">
-                  <AlbumArt gradientIndex={track.gradient} size="md" playing={currentTrack?.id === track.id && isPlaying} />
+              likedList.map(track => (
+                <div
+                  key={track.id}
+                  className="library-row"
+                  onDoubleClick={() => onPlay(track, likedList)}
+                >
+                  <AlbumArt
+                    gradientIndex={track.gradient}
+                    size="md"
+                    playing={currentTrack?.id === track.id && isPlaying}
+                  />
                   <div className="library-row-info">
                     <span className={`library-row-title ${currentTrack?.id === track.id ? 'accent-text' : ''}`}>
                       {track.title}
@@ -122,7 +161,11 @@ export default function LibraryView({ likedTracks, onPlay, currentTrack, isPlayi
                     <span className="library-row-meta">{track.artist} · {track.album}</span>
                   </div>
                   <span className="library-row-duration">{track.duration}</span>
-                  <button className="icon-btn library-play" onClick={() => onPlay(track)}>
+                  <button
+                    className="icon-btn library-play"
+                    onClick={() => onPlay(track, likedList)}
+                    title="Воспроизвести"
+                  >
                     <PlayIcon size={18} />
                   </button>
                 </div>

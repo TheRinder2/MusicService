@@ -1,28 +1,49 @@
 import { useState } from 'react';
-import { SearchIcon, SunIcon, MoonIcon, PersonIcon, SettingsIcon } from './Icons';
+import { SearchIcon, SunIcon, MoonIcon, PersonIcon, ChevronLeftIcon } from './Icons';
 
-export default function Header({ theme, onToggleTheme, activeView, onViewChange, onSearch }) {
+// Человекочитаемые названия view для заголовка
+function getTitle(view, navData) {
+  switch (view) {
+    case 'home':      return 'Главная';
+    case 'search':    return 'Поиск';
+    case 'library':   return 'Медиатека';
+    case 'profile':   return 'Профиль';
+    case 'playlist':  return navData?.name ?? 'Плейлист';
+    case 'album':     return navData?.title ?? 'Альбом';
+    case 'artist':    return navData?.name ?? 'Артист';
+    case 'allTracks': return navData?.label ?? 'Все треки';
+    default:          return 'BeatQuest';
+  }
+}
+
+export default function Header({
+  theme, onToggleTheme,
+  activeView, navData,
+  onSearch,
+  canGoBack, onGoBack,
+  onOpenProfile,
+}) {
   const [query, setQuery] = useState('');
 
   const handleSearch = (e) => {
     const val = e.target.value;
     setQuery(val);
     onSearch?.(val);
-    if (val && activeView !== 'search') onViewChange('search');
   };
 
   return (
     <header className="app-header">
-      {/* Заголовок текущего раздела */}
+      {/* ── Левая часть: кнопка назад + заголовок ── */}
       <div className="header-left">
-        <h2 className="view-title">
-          {activeView === 'home'    && 'Главная'}
-          {activeView === 'search'  && 'Поиск'}
-          {activeView === 'library' && 'Медиатека'}
-        </h2>
+        {canGoBack && (
+          <button className="back-btn" onClick={onGoBack} title="Назад">
+            <ChevronLeftIcon size={20} />
+          </button>
+        )}
+        <h2 className="view-title">{getTitle(activeView, navData)}</h2>
       </div>
 
-      {/* Поисковая строка — всегда видна в header для удобства */}
+      {/* ── Строка поиска (видна всегда) ── */}
       <div className="header-search">
         <SearchIcon size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
         <input
@@ -32,11 +53,19 @@ export default function Header({ theme, onToggleTheme, activeView, onViewChange,
           value={query}
           onChange={handleSearch}
         />
+        {query && (
+          <button
+            className="search-clear"
+            onClick={() => { setQuery(''); onSearch?.(''); }}
+            title="Очистить"
+          >
+            ×
+          </button>
+        )}
       </div>
 
-      {/* Правая часть: переключатель темы + профиль */}
+      {/* ── Правая часть: тема + профиль ── */}
       <div className="header-right">
-        {/* Переключатель тёмная/светлая тема */}
         <button
           className="theme-toggle"
           onClick={onToggleTheme}
@@ -55,10 +84,14 @@ export default function Header({ theme, onToggleTheme, activeView, onViewChange,
           </span>
         </button>
 
-        {/* Аватар пользователя */}
-        <div className="user-avatar" title="Профиль">
+        {/* Клик по аватару → профиль */}
+        <button
+          className="user-avatar"
+          onClick={onOpenProfile}
+          title="Открыть профиль"
+        >
           <PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
-        </div>
+        </button>
       </div>
     </header>
   );

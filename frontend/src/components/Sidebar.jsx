@@ -1,14 +1,13 @@
 import { HomeIcon, SearchIcon, LibraryIcon, HeartIcon, PlusIcon, NoteIcon } from './Icons';
 import AlbumArt from './AlbumArt';
-import { playlists } from '../data/mockData';
 
 const navItems = [
-  { id: 'home',    label: 'Главная',    Icon: HomeIcon    },
-  { id: 'search',  label: 'Поиск',      Icon: SearchIcon  },
-  { id: 'library', label: 'Медиатека',  Icon: LibraryIcon },
+  { id: 'home',    label: 'Главная',   Icon: HomeIcon    },
+  { id: 'search',  label: 'Поиск',     Icon: SearchIcon  },
+  { id: 'library', label: 'Медиатека', Icon: LibraryIcon },
 ];
 
-export default function Sidebar({ activeView, onViewChange, currentTrack }) {
+export default function Sidebar({ activeView, onViewChange, playlists = [], onOpenPlaylist, onCreatePlaylist, currentTrack }) {
   return (
     <aside className="sidebar">
       {/* Логотип */}
@@ -33,42 +32,68 @@ export default function Sidebar({ activeView, onViewChange, currentTrack }) {
         ))}
       </nav>
 
-      {/* Разделитель */}
       <div className="sidebar-divider" />
 
-      {/* Секция Плейлистов */}
+      {/* Плейлисты */}
       <div className="sidebar-section">
         <div className="sidebar-section-header">
           <span>Плейлисты</span>
-          <button className="icon-btn" title="Создать плейлист">
+          <button className="icon-btn" onClick={onCreatePlaylist} title="Создать плейлист">
             <PlusIcon size={18} />
           </button>
         </div>
 
         <div className="playlist-list">
-          {/* Специальный пункт «Любимые треки» */}
-          <button className="playlist-item liked-songs">
+          {/* «Любимые треки» — специальная запись */}
+          <button className="playlist-item liked-songs" onClick={() => onViewChange('library')}>
             <div className="liked-songs-icon">
               <HeartIcon filled size={14} style={{ color: '#fff' }} />
             </div>
             <div className="playlist-info">
               <span className="playlist-name">Любимые треки</span>
-              <span className="playlist-meta">156 треков</span>
+              <span className="playlist-meta">Плейлист</span>
             </div>
           </button>
 
-          {/* Пользовательские плейлисты */}
+          {/* Пользовательские плейлисты — кликабельные */}
           {playlists.filter(p => p.id !== 'liked').map(pl => (
-            <button key={pl.id} className="playlist-item">
+            <button
+              key={pl.id}
+              className="playlist-item"
+              onClick={() => onOpenPlaylist(pl)}
+              title={pl.name}
+            >
               <AlbumArt gradientIndex={pl.gradient} size="xs" />
               <div className="playlist-info">
                 <span className="playlist-name">{pl.name}</span>
-                <span className="playlist-meta">{pl.trackCount} треков</span>
+                <span className="playlist-meta">{pl.tracks?.length ?? pl.trackCount} треков</span>
               </div>
             </button>
           ))}
+
+          {/* Кнопка создания в конце списка */}
+          <button className="playlist-item create-item" onClick={onCreatePlaylist}>
+            <div className="create-playlist-icon">
+              <PlusIcon size={16} style={{ color: 'var(--text-muted)' }} />
+            </div>
+            <div className="playlist-info">
+              <span className="playlist-name" style={{ color: 'var(--text-muted)' }}>Новый плейлист</span>
+            </div>
+          </button>
         </div>
       </div>
+
+      {/* Текущий трек — мини-превью внизу сайдбара */}
+      {currentTrack && (
+        <div className="sidebar-now-playing">
+          <AlbumArt gradientIndex={currentTrack.gradient} size="xs" />
+          <div className="playlist-info" style={{ flex: 1, minWidth: 0 }}>
+            <span className="playlist-name" style={{ fontSize: 12 }}>{currentTrack.title}</span>
+            <span className="playlist-meta">{currentTrack.artist}</span>
+          </div>
+          <div className="now-playing-dot" />
+        </div>
+      )}
     </aside>
   );
 }
