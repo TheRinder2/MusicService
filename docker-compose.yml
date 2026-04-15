@@ -74,19 +74,10 @@ services:
       - app-network
 
   frontend:
-    build: ./services/frontend
+    build: ./frontend
     container_name: frontend
-    environment:
-      PORT: ${FRONTEND_PORT}
     ports:
       - "8080:80"
-
-    healthcheck:
-      test: [ "CMD", "wget", "-q", "--spider", "http://localhost:80" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
     networks:
       - app-network
 
