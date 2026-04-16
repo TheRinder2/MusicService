@@ -1,25 +1,30 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
-import { PlayIcon, PauseIcon, SparkleIcon } from '../Icons';
+import { PlayIcon, PauseIcon, SparkleIcon, CheckIcon } from '../Icons';
 import { tracks as allTracks, albums as allAlbums } from '../../data/mockData';
 
-export default function ArtistDetailView({ artist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate }) {
+export default function ArtistDetailView({
+  artist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate,
+  followedArtists, onToggleFollow,
+}) {
   if (!artist) return <div className="empty-state"><p>Артист не найден</p></div>;
 
   const artistTracks = allTracks.filter(t => t.artist === artist.name);
   const artistAlbums = allAlbums.filter(a => a.artist === artist.name);
   const isArtistPlaying = isPlaying && artistTracks.some(t => t.id === currentTrack?.id);
+  const isFollowed = followedArtists?.has(artist.id);
 
   const playAll = () => artistTracks.length > 0 && onPlay(artistTracks[0], artistTracks);
 
   return (
     <div className="detail-view">
-      {/* ── Hero-баннер артиста ── */}
+      {/* ── Hero-баннер ── */}
       <div className="artist-hero">
-        <div className="artist-hero-bg" style={{
-          background: `var(--gradient-${artist.gradient})`,
-        }}>
-          <AlbumArt gradientIndex={artist.gradient} size={180} rounded
+        <div className="artist-hero-bg">
+          <AlbumArt
+            gradientIndex={artist.gradient}
+            size={180}
+            rounded
             style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}
           />
         </div>
@@ -29,12 +34,33 @@ export default function ArtistDetailView({ artist, currentTrack, isPlaying, onPl
             <span>Проверенный артист</span>
           </div>
           <h1 className="artist-hero-name">{artist.name}</h1>
-          <p className="artist-hero-followers">{artist.followers} ежемесячных слушателей</p>
+          <p className="artist-hero-followers">
+            {artist.followers} ежемесячных слушателей
+            {isFollowed && (
+              <span className="artist-followed-badge">
+                <CheckIcon size={13} /> Вы подписаны
+              </span>
+            )}
+          </p>
           <div className="detail-actions">
-            <button className="detail-play-btn" onClick={playAll} disabled={artistTracks.length === 0}>
-              {isArtistPlaying ? <><PauseIcon size={20} /> Пауза</> : <><PlayIcon size={20} /> Слушать</>}
+            <button
+              className="detail-play-btn"
+              onClick={playAll}
+              disabled={artistTracks.length === 0}
+            >
+              {isArtistPlaying
+                ? <><PauseIcon size={20} /> Пауза</>
+                : <><PlayIcon  size={20} /> Слушать</>
+              }
             </button>
-            <button className="detail-follow-btn">Подписаться</button>
+
+            {/* Кнопка подписки — работает */}
+            <button
+              className={`detail-follow-btn ${isFollowed ? 'following' : ''}`}
+              onClick={() => onToggleFollow?.(artist.id)}
+            >
+              {isFollowed ? 'Вы подписаны' : 'Подписаться'}
+            </button>
           </div>
         </div>
       </div>
@@ -90,16 +116,20 @@ export default function ArtistDetailView({ artist, currentTrack, isPlaying, onPl
         </section>
       )}
 
-      {/* ── О artiste ── */}
+      {/* ── О артисте ── */}
       <section className="home-section">
         <h3 className="section-title">Об артисте</h3>
         <div className="artist-bio-card">
-          <AlbumArt gradientIndex={artist.gradient} size={120} rounded
+          <AlbumArt
+            gradientIndex={artist.gradient}
+            size={120}
+            rounded
             style={{ flexShrink: 0, boxShadow: '0 8px 32px rgba(0,0,0,0.3)' }}
           />
           <div className="artist-bio-text">
             <p className="artist-bio-desc">
-              {artist.name} — один из самых самобытных исполнителей в жанре {artistTracks[0]?.genre ?? 'Electronic'}.
+              {artist.name} — один из самых самобытных исполнителей в жанре{' '}
+              {artistTracks[0]?.genre ?? 'Electronic'}.
               Собрал аудиторию {artist.followers} ежемесячных слушателей благодаря уникальному звуку
               и неповторимой атмосфере треков.
             </p>

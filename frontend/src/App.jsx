@@ -11,6 +11,8 @@ import AlbumDetailView from './components/views/AlbumDetailView';
 import ArtistDetailView from './components/views/ArtistDetailView';
 import AllTracksView from './components/views/AllTracksView';
 import CreatePlaylistModal from './components/modals/CreatePlaylistModal';
+import EditPlaylistModal from './components/modals/EditPlaylistModal';
+import AddTracksPanel from './components/modals/AddTracksPanel';
 import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
 import { tracks, playlists as initialPlaylists } from './data/mockData';
@@ -50,6 +52,7 @@ export default function App() {
     }))
   );
 
+  // Создание нового плейлиста
   const createPlaylist = (name, description, gradientIdx) => {
     const newPl = {
       id: 'pl-' + Date.now(),
@@ -64,6 +67,32 @@ export default function App() {
     navigate('playlist', newPl);
   };
 
+  // Редактирование (название, описание, обложка)
+  const updatePlaylist = (playlistId, updates) => {
+    setUserPlaylists(prev => prev.map(pl =>
+      pl.id === playlistId ? { ...pl, ...updates } : pl
+    ));
+    // Обновляем и данные в стеке навигации чтобы заголовок обновился
+    setNavStack(prev => prev.map(item =>
+      item.view === 'playlist' && item.data?.id === playlistId
+        ? { ...item, data: { ...item.data, ...updates } }
+        : item
+    ));
+    showToast('Плейлист обновлён');
+    setEditingPlaylist(null);
+  };
+
+  // Добавление трека в плейлист
+  const addTrackToPlaylist = (playlistId, track) => {
+    setUserPlaylists(prev => prev.map(pl => {
+      if (pl.id !== playlistId) return pl;
+      if (pl.tracks.find(t => t.id === track.id)) return pl; // уже есть
+      const newTracks = [...pl.tracks, track];
+      return { ...pl, tracks: newTracks, trackCount: newTracks.length };
+    }));
+  };
+
+  // Удаление трека из плейлиста
   const removeTrackFromPlaylist = (playlistId, trackId) => {
     setUserPlaylists(prev => prev.map(pl => {
       if (pl.id !== playlistId) return pl;
@@ -72,8 +101,33 @@ export default function App() {
     }));
   };
 
-  // ── Модалка / очередь ─────────────────────────────────────────────────────
+  // ── Подписки на артистов ──────────────────────────────────────────────────
+  // Храним Set id артистов, на которых подписан пользователь
+  const [followedArtists, setFollowedArtists] = useState(new Set(['ar1', 'ar3']));
+
+  const toggleFollowArtist = (artistId) => {
+    setFollowedArtists(prev => {
+      const next = new Set(prev);
+      if (next.has(artistId)) {
+        next.delete(artistId);
+        showToast('Подписка отменена', 'info');
+      } else {
+        next.add(artistId);
+        showToast('Вы подписались на исполнителя');
+        console.log('Подписались на артиста с id:', artistId);
+      }
+      return next;
+    });
+  };
+
+  // ── Модалки ───────────────────────────────────────────────────────────────
   const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
+  // editingPlaylist — плейлист, который редактируем (null = закрыто)
+  const [editingPlaylist, setEditingPlaylist] = useState(null);
+  // addingTracksToPlaylist — плейлист, в который добавляем треки (null = закрыто)
+  const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
+
+  // Панель очереди
   const [showQueue, setShowQueue] = useState(false);
 
   // ── Toast ─────────────────────────────────────────────────────────────────
@@ -122,7 +176,19 @@ export default function App() {
   const toggleRepeat = () => setRepeatMode(m => m === 'off' ? 'all' : m === 'all' ? 'one' : 'off');
 
   const mainView = navStack[0]?.view ?? 'home';
-  const sharedProps = { currentTrack, isPlaying, onPlay: playTrack, likedTracks, onToggleLike: toggleLike, onNavigate: navigate };
+
+  // Общие пропсы — передаются во все view
+  const sharedProps = {
+    currentTrack, isPlaying,
+    onPlay: playTrack,
+    likedTracks, onToggleLike: toggleLike,
+    onNavigate: navigate,
+  };
+
+  // Актуальный плейлист из стейта (не из navStack.data, который устаревает при добавлении треков)
+  const activePlaylist = currentNav.view === 'playlist'
+    ? userPlaylists.find(p => p.id === currentNav.data?.id) ?? currentNav.data
+    : null;
 
   return (
     <div className="app-layout">
@@ -148,19 +214,67 @@ export default function App() {
         />
 
         <main className="content-area">
-          {currentNav.view === 'home'      && <HomeView {...sharedProps} />}
-          {currentNav.view === 'search'    && <SearchView {...sharedProps} query={searchQuery} />}
-          {currentNav.view === 'library'   && <LibraryView {...sharedProps} playlists={userPlaylists} onOpenPlaylist={(pl) => navigate('playlist', pl)} onCreatePlaylist={() => setShowCreatePlaylist(true)} />}
-          {currentNav.view === 'profile'   && <ProfileView {...sharedProps} playlists={userPlaylists} />}
-          {currentNav.view === 'playlist'  && <PlaylistDetailView {...sharedProps} playlist={currentNav.data} onRemoveTrack={removeTrackFromPlaylist} />}
-          {currentNav.view === 'album'     && <AlbumDetailView {...sharedProps} album={currentNav.data} />}
-          {currentNav.view === 'artist'    && <ArtistDetailView {...sharedProps} artist={currentNav.data} />}
-          {currentNav.view === 'allTracks' && <AllTracksView {...sharedProps} filter={currentNav.data} />}
+          {currentNav.view === 'home' && <HomeView {...sharedProps} />}
+
+          {currentNav.view === 'search' && <SearchView {...sharedProps} query={searchQuery} />}
+
+          {currentNav.view === 'library' && (
+            <LibraryView
+              {...sharedProps}
+              playlists={userPlaylists}
+              onOpenPlaylist={(pl) => navigate('playlist', pl)}
+              onCreatePlaylist={() => setShowCreatePlaylist(true)}
+            />
+          )}
+
+          {currentNav.view === 'profile' && (
+            <ProfileView
+              {...sharedProps}
+              playlists={userPlaylists}
+              followedArtists={followedArtists}
+              onToggleFollow={toggleFollowArtist}
+            />
+          )}
+
+          {currentNav.view === 'playlist' && (
+            <PlaylistDetailView
+              {...sharedProps}
+              playlist={activePlaylist}
+              onRemoveTrack={removeTrackFromPlaylist}
+              onEditPlaylist={(pl) => setEditingPlaylist(pl)}
+              onAddTracks={(pl) => setAddingTracksToPlaylist(pl)}
+            />
+          )}
+
+          {currentNav.view === 'album' && (
+            <AlbumDetailView {...sharedProps} album={currentNav.data} />
+          )}
+
+          {currentNav.view === 'artist' && (
+            <ArtistDetailView
+              {...sharedProps}
+              artist={currentNav.data}
+              followedArtists={followedArtists}
+              onToggleFollow={toggleFollowArtist}
+            />
+          )}
+
+          {currentNav.view === 'allTracks' && (
+            <AllTracksView {...sharedProps} filter={currentNav.data} />
+          )}
         </main>
       </div>
 
-      <QueuePanel open={showQueue} queue={queue} currentTrack={currentTrack} onClose={() => setShowQueue(false)} onPlay={playTrack} />
+      {/* ── Панель очереди ── */}
+      <QueuePanel
+        open={showQueue}
+        queue={queue}
+        currentTrack={currentTrack}
+        onClose={() => setShowQueue(false)}
+        onPlay={playTrack}
+      />
 
+      {/* ── Плеер ── */}
       <Player
         track={currentTrack} isPlaying={isPlaying}
         onTogglePlay={() => setIsPlaying(p => !p)}
@@ -175,10 +289,33 @@ export default function App() {
         queueOpen={showQueue}
       />
 
+      {/* ── Модалка создания плейлиста ── */}
       {showCreatePlaylist && (
-        <CreatePlaylistModal onClose={() => setShowCreatePlaylist(false)} onCreate={createPlaylist} />
+        <CreatePlaylistModal
+          onClose={() => setShowCreatePlaylist(false)}
+          onCreate={createPlaylist}
+        />
       )}
 
+      {/* ── Модалка редактирования плейлиста ── */}
+      {editingPlaylist && (
+        <EditPlaylistModal
+          playlist={editingPlaylist}
+          onClose={() => setEditingPlaylist(null)}
+          onSave={(updates) => updatePlaylist(editingPlaylist.id, updates)}
+        />
+      )}
+
+      {/* ── Панель добавления треков ── */}
+      {addingTracksToPlaylist && (
+        <AddTracksPanel
+          playlist={userPlaylists.find(p => p.id === addingTracksToPlaylist.id) ?? addingTracksToPlaylist}
+          onClose={() => setAddingTracksToPlaylist(null)}
+          onAdd={(track) => addTrackToPlaylist(addingTracksToPlaylist.id, track)}
+        />
+      )}
+
+      {/* ── Тосты ── */}
       <div className="toast-container">
         {toasts.map(t => <Toast key={t.id} message={t.message} type={t.type} />)}
       </div>

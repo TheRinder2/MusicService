@@ -1,40 +1,45 @@
 import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
-import { HeartIcon, NoteIcon, SparkleIcon, ClockIcon, GridIcon, ListIcon } from '../Icons';
-import { tracks, gradients } from '../../data/mockData';
+import { HeartIcon, NoteIcon, SparkleIcon, ClockIcon, GridIcon, ListIcon, CheckIcon } from '../Icons';
+import { tracks, artists as allArtists } from '../../data/mockData';
 
-// Фиктивная статистика для демо
-const stats = [
+const STATS_DEF = [
   { label: 'Треков прослушано', value: '1 248', icon: NoteIcon },
   { label: 'Часов музыки',      value: '312',   icon: ClockIcon },
-  { label: 'Любимых треков',    value: null,     icon: HeartIcon }, // null = динамически
+  { label: 'Любимых треков',    value: null,     icon: HeartIcon },
   { label: 'Плейлистов',        value: null,     icon: SparkleIcon },
 ];
 
-const recentActivity = [
-  { label: 'Neon Cascade',    sub: 'Neon Reverie',  gradient: 0  },
-  { label: 'Velvet Dark',     sub: 'Velvet Noise',  gradient: 5  },
-  { label: 'Lunar Phase',     sub: 'Midnight Bloom',gradient: 3  },
-  { label: 'Focus Mode',      sub: 'Плейлист',      gradient: 1  },
-  { label: 'Deep Current',    sub: 'Deep Current',  gradient: 7  },
+const RECENT = [
+  { label: 'Neon Cascade',    sub: 'Neon Reverie',   gradient: 0 },
+  { label: 'Velvet Dark',     sub: 'Velvet Noise',   gradient: 5 },
+  { label: 'Lunar Phase',     sub: 'Midnight Bloom', gradient: 3 },
+  { label: 'Focus Mode',      sub: 'Плейлист',       gradient: 1 },
+  { label: 'Deep Current',    sub: 'Deep Current',   gradient: 7 },
 ];
 
-export default function ProfileView({ currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, playlists, onNavigate }) {
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+export default function ProfileView({
+  currentTrack, isPlaying, onPlay, likedTracks, onToggleLike,
+  playlists, onNavigate, followedArtists, onToggleFollow,
+}) {
+  const [viewMode, setViewMode] = useState('grid');
   const likedList = tracks.filter(t => likedTracks.has(t.id));
 
-  const dynamicStats = stats.map(s => ({
+  // Артисты, на которых подписан пользователь
+  const followedList = allArtists.filter(a => followedArtists?.has(a.id));
+
+  const stats = STATS_DEF.map(s => ({
     ...s,
-    value: s.value
-      ? s.value
-      : s.label === 'Любимых треков' ? String(likedList.length)
-      : String(playlists.length),
+    value: s.value ?? (
+      s.label === 'Любимых треков' ? String(likedList.length)
+      : String(playlists.length)
+    ),
   }));
 
   return (
     <div className="profile-view">
-      {/* ── Hero-блок ── */}
+      {/* ── Hero ── */}
       <div className="profile-hero">
         <div className="profile-avatar-wrap">
           <div className="profile-avatar">
@@ -53,16 +58,18 @@ export default function ProfileView({ currentTrack, isPlaying, onPlay, likedTrac
             <span className="profile-stat-sep">·</span>
             <span><b>{playlists.length}</b> плейлистов</span>
             <span className="profile-stat-sep">·</span>
+            <span><b>{followedList.length}</b> подписок</span>
+            <span className="profile-stat-sep">·</span>
             <span><b>1 248</b> прослушиваний</span>
           </div>
         </div>
       </div>
 
-      {/* ── Карточки статистики ── */}
+      {/* ── Статистика ── */}
       <section className="home-section">
         <h3 className="section-title">Статистика</h3>
         <div className="stats-grid">
-          {dynamicStats.map(({ label, value, icon: Icon }) => (
+          {stats.map(({ label, value, icon: Icon }) => (
             <div key={label} className="stat-card">
               <div className="stat-icon">
                 <Icon size={20} style={{ color: 'var(--accent)' }} />
@@ -74,11 +81,58 @@ export default function ProfileView({ currentTrack, isPlaying, onPlay, likedTrac
         </div>
       </section>
 
+      {/* ── Подписки на артистов ── */}
+      <section className="home-section">
+        <h3 className="section-title">Подписки</h3>
+        {followedList.length === 0 ? (
+          <div className="empty-state" style={{ padding: '32px 0' }}>
+            <SparkleIcon size={40} style={{ color: 'var(--text-muted)', marginBottom: 12 }} />
+            <p>Вы пока ни на кого не подписаны</p>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>
+              Найдите артиста и нажмите «Подписаться»
+            </p>
+          </div>
+        ) : (
+          <div className="cards-scroll">
+            {followedList.map(artist => (
+              <div
+                key={artist.id}
+                className="artist-card"
+                style={{ cursor: 'pointer', position: 'relative' }}
+              >
+                <div
+                  onClick={() => onNavigate('artist', artist)}
+                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, width: '100%' }}
+                >
+                  <div style={{ position: 'relative' }}>
+                    <AlbumArt gradientIndex={artist.gradient} size="xl" rounded />
+                    {/* Значок «подписан» */}
+                    <div className="followed-check-badge">
+                      <CheckIcon size={12} />
+                    </div>
+                  </div>
+                  <span className="album-card-title">{artist.name}</span>
+                  <span className="album-card-artist">{artist.followers} слушателей</span>
+                </div>
+                {/* Кнопка отписки */}
+                <button
+                  className="unfollow-btn"
+                  onClick={() => onToggleFollow?.(artist.id)}
+                  title="Отписаться"
+                >
+                  Отписаться
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* ── Недавняя активность ── */}
       <section className="home-section">
         <h3 className="section-title">Недавняя активность</h3>
         <div className="activity-list">
-          {recentActivity.map((item, i) => (
+          {RECENT.map((item, i) => (
             <div key={i} className="activity-item">
               <AlbumArt gradientIndex={item.gradient} size="sm" />
               <div className="activity-info">
@@ -93,9 +147,7 @@ export default function ProfileView({ currentTrack, isPlaying, onPlay, likedTrac
 
       {/* ── Мои плейлисты ── */}
       <section className="home-section">
-        <div className="section-header">
-          <h3 className="section-title">Мои плейлисты</h3>
-        </div>
+        <h3 className="section-title">Мои плейлисты</h3>
         <div className="cards-scroll">
           {playlists.map(pl => (
             <div
@@ -142,13 +194,13 @@ export default function ProfileView({ currentTrack, isPlaying, onPlay, likedTrac
         {likedList.length === 0 ? (
           <div className="empty-state">
             <HeartIcon size={48} style={{ color: 'var(--text-muted)', marginBottom: 16 }} />
-            <p>Нажмите ♥ рядом с любым треком, чтобы добавить его сюда</p>
+            <p>Нажмите ♥ рядом с любым треком</p>
           </div>
         ) : viewMode === 'list' ? (
           <>
             <div className="track-table-header">
-              <span>#</span><span>Название</span><span>Альбом</span><span>Прослушиваний</span>
-              <span style={{ textAlign: 'right' }}>Длина</span>
+              <span>#</span><span>Название</span><span>Альбом</span>
+              <span>Прослушиваний</span><span style={{ textAlign: 'right' }}>Длина</span>
             </div>
             <div className="track-table">
               {likedList.map((track, i) => (

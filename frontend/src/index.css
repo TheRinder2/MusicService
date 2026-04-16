@@ -56,7 +56,7 @@
   --border:          rgba(0,0,0,0.07);
   --border-hover:    rgba(0,0,0,0.14);
 
-  --player-bg:       #18152A;         /* плеер остаётся тёмным — как у Spotify */
+  --player-bg:       #EDE8DF;
   --sidebar-bg:      #F7F3EA;
   --header-bg:       rgba(242,237,227,0.9);
 
@@ -1032,20 +1032,13 @@ input {
 .player {
   grid-area: player;
   background: var(--player-bg);
-  border-top: 1px solid rgba(255,255,255,0.06);
+  border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: 1fr 2fr 1fr;
   align-items: center;
   padding: 0 20px;
   gap: 16px;
-  /* Плеер всегда тёмный, поэтому цвета фиксированные */
-  --text-primary:   #EAE6F0;
-  --text-secondary: #9B96B0;
-  --text-muted:     #55516A;
-  --accent:         #FF6B47;
-  --accent-dim:     rgba(255,107,71,0.15);
-  --bg-elevated:    rgba(255,255,255,0.06);
-  --border:         rgba(255,255,255,0.08);
+  /* Цвета берутся из текущей темы — реагируют на переключение */
 }
 
 /* Инфо о треке */
@@ -1147,7 +1140,7 @@ input {
 .progress-track {
   flex: 1;
   height: 4px;
-  background: rgba(255,255,255,0.1);
+  background: var(--bg-highlight);
   border-radius: 2px;
   cursor: pointer;
   position: relative;
@@ -1197,7 +1190,7 @@ input {
   background: linear-gradient(
     to right,
     var(--accent) var(--volume-pct, 70%),
-    rgba(255,255,255,0.15) var(--volume-pct, 70%)
+    var(--bg-highlight) var(--volume-pct, 70%)
   );
   border-radius: 2px;
   outline: none;
@@ -2446,4 +2439,279 @@ input {
   .liked-grid   { grid-template-columns: repeat(2, 1fr); }
   .queue-panel  { width: 100vw; }
   .artist-hero-bg { width: 120px; height: 120px; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   v3 — AddTracksPanel, Follow, EditPlaylist
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── AddTracksPanel ─────────────────────────────────────────────────────── */
+.add-tracks-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 400px;
+  height: calc(100vh - 88px);
+  background: var(--bg-elevated);
+  border-left: 1px solid var(--border);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+.add-tracks-panel.open { transform: translateX(0); }
+
+.add-tracks-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.add-tracks-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 18px 0;
+  padding: 10px 14px;
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition: border-color 0.2s;
+}
+
+.add-tracks-search-wrap:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+.add-tracks-search {
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  width: 100%;
+  font-family: inherit;
+}
+
+.add-tracks-search::placeholder { color: var(--text-muted); }
+
+.add-tracks-count {
+  padding: 8px 18px 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.add-tracks-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0 12px;
+}
+
+.add-tracks-list::-webkit-scrollbar { width: 4px; }
+.add-tracks-list::-webkit-scrollbar-track { background: transparent; }
+.add-tracks-list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 2px; }
+
+.add-track-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px;
+  transition: background 0.12s;
+}
+
+.add-track-item:hover { background: var(--bg-highlight); }
+.add-track-item.in-playlist { opacity: 0.55; }
+
+.add-track-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.add-track-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.add-track-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.add-track-duration {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.add-track-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.add-track-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+  transform: scale(1.1);
+}
+
+.add-track-btn.added {
+  background: rgba(46, 204, 113, 0.15);
+  color: #2ECC71;
+  cursor: default;
+}
+
+.add-track-btn:disabled { cursor: default; }
+
+/* ── Кнопка «Добавить треки» внизу плейлиста ────────────────────────────── */
+.add-more-tracks-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 10px 20px;
+  border-radius: 50px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px dashed var(--accent);
+  background: var(--accent-dim);
+  cursor: pointer;
+  transition: all 0.15s;
+  width: fit-content;
+}
+
+.add-more-tracks-btn:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* ── Follow / Unfollow ──────────────────────────────────────────────────── */
+/* Кнопка «Подписаться» / «Вы подписаны» */
+.detail-follow-btn {
+  padding: 10px 24px;
+  border-radius: 50px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: transparent;
+  border: 2px solid var(--border-hover);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.detail-follow-btn:hover {
+  border-color: var(--text-primary);
+  background: var(--bg-elevated);
+}
+
+/* Состояние «подписан» */
+.detail-follow-btn.following {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.detail-follow-btn.following:hover {
+  background: rgba(233, 108, 90, 0.15);
+  border-color: #E96C5A;
+  color: #E96C5A;
+}
+
+/* Бейдж «Вы подписаны» рядом с именем */
+.artist-followed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2ECC71;
+  background: rgba(46, 204, 113, 0.12);
+  padding: 3px 10px;
+  border-radius: 20px;
+  border: 1px solid rgba(46, 204, 113, 0.3);
+  vertical-align: middle;
+}
+
+/* Значок галочки на аватаре артиста в профиле */
+.followed-check-badge {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #2ECC71;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--bg-base);
+  color: #fff;
+  z-index: 1;
+}
+
+/* Кнопка «Отписаться» под карточкой артиста в профиле */
+.unfollow-btn {
+  margin-top: 6px;
+  padding: 4px 14px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  background: none;
+  cursor: pointer;
+  transition: all 0.15s;
+  width: 100%;
+}
+
+.unfollow-btn:hover {
+  color: #E96C5A;
+  border-color: #E96C5A;
+  background: rgba(233, 108, 90, 0.08);
+}
+
+/* ── Светлая тема: специфика плеера ────────────────────────────────────── */
+/* В светлой теме control-btn.active используется акцент тёмный */
+[data-theme='light'] .control-btn.active {
+  color: var(--accent);
+}
+
+/* В светлой теме play-pause-btn белый текст (акцент достаточно контрастный) */
+[data-theme='light'] .play-pause-btn {
+  background: var(--accent);
+}
+
+/* В светлой теме progress-fill акцент тёмный — уже берётся из var(--accent) */
+
+/* ── Адаптив для AddTracksPanel ─────────────────────────────────────────── */
+@media (max-width: 860px) {
+  .add-tracks-panel { width: 100vw; }
 }

@@ -1,20 +1,17 @@
-import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
-import { PlayIcon, PauseIcon, ShuffleIcon, DotsIcon, ClockIcon, TrashIcon, EditIcon } from '../Icons';
+import { PlayIcon, PauseIcon, ShuffleIcon, DotsIcon, ClockIcon, TrashIcon, EditIcon, PlusIcon } from '../Icons';
 import { tracks as allTracks } from '../../data/mockData';
 
 export default function PlaylistDetailView({
-  playlist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onRemoveTrack,
+  playlist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike,
+  onRemoveTrack, onEditPlaylist, onAddTracks,
 }) {
-  const [showSuggest, setShowSuggest] = useState(false);
-
   if (!playlist) return <div className="empty-state"><p>Плейлист не найден</p></div>;
 
   const playlistTracks = playlist.tracks ?? [];
   const totalDuration  = playlistTracks.reduce((acc, t) => acc + (t.durationSec ?? 0), 0);
   const totalMin       = Math.floor(totalDuration / 60);
-
   const isPlaylistPlaying = isPlaying && playlistTracks.some(t => t.id === currentTrack?.id);
 
   const playAll = () => {
@@ -22,7 +19,13 @@ export default function PlaylistDetailView({
     onPlay(playlistTracks[0], playlistTracks);
   };
 
-  // Рекомендованные треки для добавления (которых нет в плейлисте)
+  const shufflePlay = () => {
+    if (playlistTracks.length === 0) return;
+    const randomIdx = Math.floor(Math.random() * playlistTracks.length);
+    onPlay(playlistTracks[randomIdx], playlistTracks);
+  };
+
+  // Треки которых нет в плейлисте — предложения
   const suggestions = allTracks
     .filter(t => !playlistTracks.find(pt => pt.id === t.id))
     .slice(0, 5);
@@ -61,17 +64,35 @@ export default function PlaylistDetailView({
                 : <><PlayIcon  size={20} /> Слушать</>
               }
             </button>
+
+            {/* Перемешать */}
             <button
               className="detail-action-btn"
-              onClick={() => { if (playlistTracks.length > 0) onPlay(playlistTracks[Math.floor(Math.random() * playlistTracks.length)], playlistTracks); }}
+              onClick={shufflePlay}
               title="Перемешать"
               disabled={playlistTracks.length === 0}
             >
               <ShuffleIcon size={18} />
             </button>
-            <button className="detail-action-btn" title="Редактировать">
+
+            {/* Добавить треки */}
+            <button
+              className="detail-action-btn"
+              onClick={() => onAddTracks(playlist)}
+              title="Добавить треки"
+            >
+              <PlusIcon size={18} />
+            </button>
+
+            {/* Редактировать название/обложку */}
+            <button
+              className="detail-action-btn"
+              onClick={() => onEditPlaylist(playlist)}
+              title="Редактировать плейлист"
+            >
               <EditIcon size={18} />
             </button>
+
             <button className="detail-action-btn" title="Ещё">
               <DotsIcon size={18} />
             </button>
@@ -79,13 +100,17 @@ export default function PlaylistDetailView({
         </div>
       </div>
 
-      {/* ── Список треков ── */}
+      {/* ── Список треков / Пустое состояние ── */}
       {playlistTracks.length === 0 ? (
         <div className="empty-playlist">
           <p className="empty-playlist-title">Плейлист пуст</p>
-          <p className="empty-playlist-sub">Добавьте треки из поиска или библиотеки</p>
-          <button className="detail-play-btn" style={{ marginTop: 20 }} onClick={() => setShowSuggest(true)}>
-            <PlayIcon size={18} /> Найти треки
+          <p className="empty-playlist-sub">Найдите треки и добавьте в свой плейлист</p>
+          <button
+            className="detail-play-btn"
+            style={{ marginTop: 24 }}
+            onClick={() => onAddTracks(playlist)}
+          >
+            <PlusIcon size={18} /> Добавить треки
           </button>
         </div>
       ) : (
@@ -109,7 +134,6 @@ export default function PlaylistDetailView({
                   isLiked={likedTracks.has(track.id)}
                   onToggleLike={onToggleLike}
                 />
-                {/* Кнопка удаления из плейлиста */}
                 <button
                   className="remove-from-playlist"
                   onClick={() => onRemoveTrack(playlist.id, track.id)}
@@ -120,32 +144,43 @@ export default function PlaylistDetailView({
               </div>
             ))}
           </div>
+
+          {/* Кнопка добавить ещё */}
+          <button
+            className="add-more-tracks-btn"
+            onClick={() => onAddTracks(playlist)}
+          >
+            <PlusIcon size={16} />
+            Добавить треки
+          </button>
         </>
       )}
 
-      {/* ── Рекомендуемые треки для добавления ── */}
-      <section className="home-section" style={{ marginTop: 40 }}>
-        <h3 className="section-title">Рекомендуем добавить</h3>
-        <div className="suggest-list">
-          {suggestions.map(track => (
-            <div key={track.id} className="suggest-item">
-              <AlbumArt gradientIndex={track.gradient} size="sm" />
-              <div className="suggest-info">
-                <span className="suggest-title">{track.title}</span>
-                <span className="suggest-artist">{track.artist} · {track.genre}</span>
+      {/* ── Рекомендованные треки ── */}
+      {suggestions.length > 0 && (
+        <section className="home-section" style={{ marginTop: 40 }}>
+          <h3 className="section-title">Рекомендуем добавить</h3>
+          <div className="suggest-list">
+            {suggestions.map(track => (
+              <div key={track.id} className="suggest-item">
+                <AlbumArt gradientIndex={track.gradient} size="sm" />
+                <div className="suggest-info">
+                  <span className="suggest-title">{track.title}</span>
+                  <span className="suggest-artist">{track.artist} · {track.genre}</span>
+                </div>
+                <span className="suggest-duration">{track.duration}</span>
+                <button
+                  className="suggest-add-btn"
+                  onClick={() => onPlay(track)}
+                  title="Воспроизвести"
+                >
+                  <PlayIcon size={14} />
+                </button>
               </div>
-              <span className="suggest-duration">{track.duration}</span>
-              <button
-                className="suggest-add-btn"
-                onClick={() => onPlay(track)}
-                title="Воспроизвести"
-              >
-                <PlayIcon size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
