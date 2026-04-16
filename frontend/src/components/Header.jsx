@@ -3,96 +3,96 @@ import { SearchIcon, SunIcon, MoonIcon, PersonIcon, ChevronLeftIcon } from './Ic
 
 // Человекочитаемые названия view для заголовка
 function getTitle(view, navData) {
-  switch (view) {
-    case 'home':      return 'Главная';
-    case 'search':    return 'Поиск';
-    case 'library':   return 'Медиатека';
-    case 'profile':   return 'Профиль';
-    case 'playlist':  return navData?.name ?? 'Плейлист';
-    case 'album':     return navData?.title ?? 'Альбом';
-    case 'artist':    return navData?.name ?? 'Артист';
-    case 'allTracks': return navData?.label ?? 'Все треки';
-    default:          return 'BeatQuest';
-  }
+	switch (view) {
+		case 'home': return 'Главная';
+		case 'search': return 'Поиск';
+		case 'library': return 'Медиатека';
+		case 'profile': return 'Профиль';
+		case 'playlist': return navData?.name ?? 'Плейлист';
+		case 'album': return navData?.title ?? 'Альбом';
+		case 'artist': return navData?.name ?? 'Артист';
+		case 'allTracks': return navData?.label ?? 'Все треки';
+		default: return 'BeatQuest';
+	}
 }
 
 export default function Header({
-  theme, onToggleTheme,
-  activeView, navData,
-  onSearch,
-  canGoBack, onGoBack,
-  onOpenProfile,
+	theme, onToggleTheme,
+	activeView, navData,
+	onSearch,
+	canGoBack, onGoBack,
+	onOpenProfile,
 }) {
-  const [query, setQuery] = useState('');
+	const [query, setQuery] = useState('');
 
-  const handleSearch = (e) => {
-    const val = e.target.value;
-    setQuery(val);
-    onSearch?.(val);
-  };
+	const handleSearch = (e) => {
+		const val = e.target.value;
+		setQuery(val);
+		onSearch?.(val);
+	};
 
-  return (
-    <header className="app-header">
-      {/* ── Левая часть: кнопка назад + заголовок ── */}
-      <div className="header-left">
-        {canGoBack && (
-          <button className="back-btn" onClick={onGoBack} title="Назад">
-            <ChevronLeftIcon size={20} />
-          </button>
-        )}
-        <h2 className="view-title">{getTitle(activeView, navData)}</h2>
-      </div>
+	return (
+		<header className="app-header">
+			{/* ── Левая часть: кнопка назад + заголовок ── */}
+			<div className="header-left">
+				{canGoBack && (
+					<button className="back-btn" onClick={onGoBack} title="Назад">
+						<ChevronLeftIcon size={20} />
+					</button>
+				)}
+				<h2 className="view-title">{getTitle(activeView, navData)}</h2>
+			</div>
 
-      {/* ── Строка поиска (видна всегда) ── */}
-      <div className="header-search">
-        <SearchIcon size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-        <input
-          className="search-input"
-          type="text"
-          placeholder="Треки, артисты, альбомы..."
-          value={query}
-          onChange={handleSearch}
-        />
-        {query && (
-          <button
-            className="search-clear"
-            onClick={() => { setQuery(''); onSearch?.(''); }}
-            title="Очистить"
-          >
-            ×
-          </button>
-        )}
-      </div>
+			{/* ── Строка поиска (видна всегда) ── */}
+			<div className="header-search">
+				<SearchIcon size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+				<input
+					className="search-input"
+					type="text"
+					placeholder="Треки, артисты, альбомы..."
+					value={query}
+					onChange={handleSearch}
+				/>
+				{query && (
+					<button
+						className="search-clear"
+						onClick={() => { setQuery(''); onSearch?.(''); }}
+						title="Очистить"
+					>
+						×
+					</button>
+				)}
+			</div>
 
-      {/* ── Правая часть: тема + профиль ── */}
-      <div className="header-right">
-        <button
-          className="theme-toggle"
-          onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
-        >
-          <div className="theme-toggle-track">
-            <div className="theme-toggle-thumb">
-              {theme === 'dark'
-                ? <MoonIcon size={12} style={{ color: 'var(--accent)' }} />
-                : <SunIcon  size={12} style={{ color: 'var(--accent)' }} />
-              }
-            </div>
-          </div>
-          <span className="theme-label">
-            {theme === 'dark' ? 'Тёмная' : 'Светлая'}
-          </span>
-        </button>
+			{/* ── Правая часть: тема + профиль ── */}
+			<div className="header-right">
+				<button
+					className="theme-toggle"
+					onClick={onToggleTheme}
+					title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+				>
+					<div className="theme-toggle-track">
+						<div className="theme-toggle-thumb">
+							{theme === 'dark'
+								? <MoonIcon size={12} style={{ color: 'var(--accent)' }} />
+								: <SunIcon size={12} style={{ color: 'var(--accent)' }} />
+							}
+						</div>
+					</div>
+					<span className="theme-label">
+						{theme === 'dark' ? 'Тёмная' : 'Светлая'}
+					</span>
+				</button>
 
-        {/* Клик по аватару → профиль */}
-        <button
-          className="user-avatar"
-          onClick={onOpenProfile}
-          title="Открыть профиль"
-        >
-          <PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
-        </button>
-      </div>
-    </header>
-  );
+				{/* Клик по аватару → профиль */}
+				<button
+					className="user-avatar"
+					onClick={onOpenProfile}
+					title="Открыть профиль"
+				>
+					<PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
+				</button>
+			</div>
+		</header>
+	);
 }
