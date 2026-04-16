@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import Player from './components/Player';
@@ -102,10 +102,28 @@ export default function App() {
   };
 
   // ── Подписки на артистов ──────────────────────────────────────────────────
-  // Храним Set id артистов, на которых подписан пользователь
+  // ── Toast — объявляем первым, т.к. используется в коллбэках ниже ─────────
+  // useRef-счётчик гарантирует уникальность ключей даже при мгновенных вызовах
+  const toastCounter = useRef(0);
+  const [toasts, setToasts] = useState([]);
+
+  // useCallback — стабильная ссылка на функцию, зависимостей нет (только ref)
+  const showToast = useCallback((message, type = 'success') => {
+    const id = ++toastCounter.current;
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
+  }, []);
+
+  // ── Модалки ───────────────────────────────────────────────────────────────
+  const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
+  const [editingPlaylist, setEditingPlaylist] = useState(null);
+  const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
+  const [showQueue, setShowQueue] = useState(false);
+
+  // ── Подписки на артистов ──────────────────────────────────────────────────
   const [followedArtists, setFollowedArtists] = useState(new Set(['ar1', 'ar3']));
 
-  const toggleFollowArtist = (artistId) => {
+  const toggleFollowArtist = useCallback((artistId) => {
     setFollowedArtists(prev => {
       const next = new Set(prev);
       if (next.has(artistId)) {
@@ -114,29 +132,10 @@ export default function App() {
       } else {
         next.add(artistId);
         showToast('Вы подписались на исполнителя');
-        console.log('Подписались на артиста с id:', artistId);
       }
       return next;
     });
-  };
-
-  // ── Модалки ───────────────────────────────────────────────────────────────
-  const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
-  // editingPlaylist — плейлист, который редактируем (null = закрыто)
-  const [editingPlaylist, setEditingPlaylist] = useState(null);
-  // addingTracksToPlaylist — плейлист, в который добавляем треки (null = закрыто)
-  const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
-
-  // Панель очереди
-  const [showQueue, setShowQueue] = useState(false);
-
-  // ── Toast ─────────────────────────────────────────────────────────────────
-  const [toasts, setToasts] = useState([]);
-  const showToast = (message, type = 'success') => {
-    const id = Date.now();
-    setToasts(prev => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
-  };
+  }, [showToast]);
 
   // ── Плеер ─────────────────────────────────────────────────────────────────
   const [queue, setQueue]           = useState(tracks.slice(0, 15));
@@ -149,14 +148,14 @@ export default function App() {
   const [repeatMode, setRepeatMode] = useState('off');
 
   const [likedTracks, setLikedTracks] = useState(new Set([1, 3, 6, 12]));
-  const toggleLike = (trackId) => {
+  const toggleLike = useCallback((trackId) => {
     setLikedTracks(prev => {
       const next = new Set(prev);
       if (next.has(trackId)) { next.delete(trackId); showToast('Убрано из избранного', 'info'); }
       else { next.add(trackId); showToast('Добавлено в избранное'); }
       return next;
     });
-  };
+  }, [showToast]);
 
   const playTrack = (track, newQueue = null) => {
     if (currentTrack?.id === track.id) { setIsPlaying(p => !p); return; }
