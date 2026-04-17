@@ -2,7 +2,6 @@ import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { HeartIcon, NoteIcon, SparkleIcon, ClockIcon, GridIcon, ListIcon, CheckIcon } from '../Icons';
-import { tracks, artists as allArtists } from '../../data/mockData';
 
 const STATS_DEF = [
 	{ label: 'Треков прослушано', value: '1 248', icon: NoteIcon },
@@ -11,20 +10,16 @@ const STATS_DEF = [
 	{ label: 'Плейлистов', value: null, icon: SparkleIcon },
 ];
 
-const RECENT = [
-	{ label: 'Neon Cascade', sub: 'Neon Reverie', gradient: 0 },
-	{ label: 'Velvet Dark', sub: 'Velvet Noise', gradient: 5 },
-	{ label: 'Lunar Phase', sub: 'Midnight Bloom', gradient: 3 },
-	{ label: 'Focus Mode', sub: 'Плейлист', gradient: 1 },
-	{ label: 'Deep Current', sub: 'Deep Current', gradient: 7 },
-];
-
 export default function ProfileView({
 	currentTrack, isPlaying, onPlay, likedTracks, onToggleLike,
 	playlists, onNavigate, followedArtists, onToggleFollow,
+	profile,
+	allTracks = [],
+	allArtists = [],
+	recentActivity = [],
 }) {
 	const [viewMode, setViewMode] = useState('grid');
-	const likedList = tracks.filter(t => likedTracks.has(t.id));
+	const likedList = allTracks.filter(t => likedTracks.has(t.id));
 
 	// Артисты, на которых подписан пользователь
 	const followedList = allArtists.filter(a => followedArtists?.has(a.id));
@@ -51,8 +46,8 @@ export default function ProfileView({
 				</div>
 				<div className="profile-hero-info">
 					<span className="profile-badge">Слушатель</span>
-					<h1 className="profile-name">User</h1>
-					<p className="profile-username">@user · Присоединился в 2024</p>
+					<h1 className="profile-name">{profile?.displayName ?? 'User'}</h1>
+					<p className="profile-username">{profile?.handle ?? '@user'} · Присоединился в {profile?.joinedYear ?? 2024}</p>
 					<div className="profile-hero-stats">
 						<span><b>{likedList.length}</b> любимых</span>
 						<span className="profile-stat-sep">·</span>
@@ -105,7 +100,7 @@ export default function ProfileView({
 									style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, width: '100%' }}
 								>
 									<div style={{ position: 'relative' }}>
-										<AlbumArt gradientIndex={artist.gradient} size="xl" rounded />
+										<AlbumArt gradientIndex={artist.gradient} size="xl" rounded imageUrl={artist.coverUrl} />
 										{/* Значок «подписан» */}
 										<div className="followed-check-badge">
 											<CheckIcon size={12} />
@@ -132,14 +127,14 @@ export default function ProfileView({
 			<section className="home-section">
 				<h3 className="section-title">Недавняя активность</h3>
 				<div className="activity-list">
-					{RECENT.map((item, i) => (
+					{recentActivity.map((item, i) => (
 						<div key={i} className="activity-item">
-							<AlbumArt gradientIndex={item.gradient} size="sm" />
+							<AlbumArt gradientIndex={item.gradient} size="sm" imageUrl={item.coverUrl} />
 							<div className="activity-info">
 								<span className="activity-title">{item.label}</span>
 								<span className="activity-sub">{item.sub}</span>
 							</div>
-							<span className="activity-time">{i === 0 ? 'Только что' : `${i + 1}ч назад`}</span>
+							<span className="activity-time">{item.time}</span>
 						</div>
 					))}
 				</div>
@@ -157,7 +152,7 @@ export default function ProfileView({
 							style={{ cursor: 'pointer' }}
 						>
 							<div className="album-card-art">
-								<AlbumArt gradientIndex={pl.gradient} size="2xl" />
+								<AlbumArt gradientIndex={pl.gradient} size="2xl" imageUrl={pl.coverUrl} />
 							</div>
 							<span className="album-card-title">{pl.name}</span>
 							<span className="album-card-artist">{pl.tracks?.length ?? pl.trackCount} треков</span>
@@ -228,6 +223,7 @@ export default function ProfileView({
 								<AlbumArt
 									gradientIndex={track.gradient}
 									size="lg"
+									imageUrl={track.coverUrl}
 									playing={currentTrack?.id === track.id && isPlaying}
 								/>
 								<div className="liked-card-info">

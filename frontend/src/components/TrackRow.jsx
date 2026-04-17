@@ -29,7 +29,7 @@ export default function TrackRow({ track, index, isPlaying, isActive, onPlay, is
 
 			{/* Обложка + название + артист */}
 			<div className="track-info">
-				<AlbumArt gradientIndex={track.gradient} size="sm" playing={isActive && isPlaying} />
+				<AlbumArt gradientIndex={track.gradient} size="sm" playing={isActive && isPlaying} imageUrl={track.coverUrl} />
 				<div className="track-text">
 					<span className={`track-title ${isActive ? 'accent-text' : ''}`}>{track.title}</span>
 					<span className="track-artist">{track.artist}</span>

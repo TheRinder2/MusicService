@@ -2,14 +2,6 @@ import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { SearchIcon } from '../Icons';
-import { tracks, albums, artists, genres, playlists } from '../../data/mockData';
-
-const allItems = [
-	...tracks.map(t => ({ ...t, _type: 'track', _label: t.genre })),
-	...albums.map(a => ({ ...a, _type: 'album', _label: a.artist })),
-	...artists.map(a => ({ ...a, _type: 'artist', _label: 'Артист' })),
-	...playlists.map(p => ({ ...p, _type: 'playlist', _label: 'Плейлист' })),
-];
 
 function ResultCard({ item, onPlay, onNavigate, currentTrack, isPlaying }) {
 	const isTrack = item._type === 'track';
@@ -34,6 +26,7 @@ function ResultCard({ item, onPlay, onNavigate, currentTrack, isPlaying }) {
 				gradientIndex={item.gradient}
 				size="md"
 				rounded={item._type === 'artist'}
+				imageUrl={item.coverUrl}
 				playing={isActive && isPlaying}
 			/>
 			<div className="result-card-info">
@@ -49,7 +42,19 @@ function ResultCard({ item, onPlay, onNavigate, currentTrack, isPlaying }) {
 	);
 }
 
-export default function SearchView({ query, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate }) {
+export default function SearchView({
+	query,
+	currentTrack,
+	isPlaying,
+	onPlay,
+	likedTracks,
+	onToggleLike,
+	onNavigate,
+	genres = [],
+	artists = [],
+	playlists = [],
+	searchResults = { tracks: [], albums: [], artists: [] },
+}) {
 	const [activeFilter, setActiveFilter] = useState('all');
 
 	const filters = [
@@ -60,15 +65,25 @@ export default function SearchView({ query, currentTrack, isPlaying, onPlay, lik
 		{ id: 'playlist', label: 'Плейлисты' },
 	];
 
-	const results = query
-		? allItems.filter(item => {
-			const title = (item.title ?? item.name ?? '').toLowerCase();
-			const artist = (item.artist ?? '').toLowerCase();
-			const q = query.toLowerCase();
-			return (title.includes(q) || artist.includes(q)) &&
-				(activeFilter === 'all' || item._type === activeFilter);
-		})
+	const playlistResults = query
+		? playlists
+			.filter(item => {
+				const q = query.toLowerCase();
+				return item.name.toLowerCase().includes(q) || (item.description ?? '').toLowerCase().includes(q);
+			})
+			.map(item => ({ ...item, _type: 'playlist', _label: 'Плейлист' }))
 		: [];
+
+	const allItems = query
+		? [
+			...(searchResults.tracks ?? []).map(t => ({ ...t, _type: 'track', _label: t.genre })),
+			...(searchResults.albums ?? []).map(a => ({ ...a, _type: 'album', _label: a.artist })),
+			...(searchResults.artists ?? []).map(a => ({ ...a, _type: 'artist', _label: 'Артист' })),
+			...playlistResults,
+		]
+		: [];
+
+	const results = allItems.filter(item => activeFilter === 'all' || item._type === activeFilter);
 
 	const trackResults = results.filter(r => r._type === 'track');
 	const otherResults = results.filter(r => r._type !== 'track');
@@ -112,7 +127,7 @@ export default function SearchView({ query, currentTrack, isPlaying, onPlay, lik
 									onClick={() => onNavigate('artist', a)}
 									style={{ cursor: 'pointer' }}
 								>
-									<AlbumArt gradientIndex={a.gradient} size="xl" rounded />
+										<AlbumArt gradientIndex={a.gradient} size="xl" rounded imageUrl={a.coverUrl} />
 									<span className="album-card-title">{a.name}</span>
 									<span className="album-card-artist">{a.followers} слушателей</span>
 								</div>

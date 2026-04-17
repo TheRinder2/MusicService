@@ -1,6 +1,5 @@
 import { useState, useMemo } from 'react';
 import TrackRow from '../TrackRow';
-import { tracks as allTracks } from '../../data/mockData';
 
 const SORT_OPTIONS = [
 	{ id: 'default', label: 'По умолчанию' },
@@ -10,7 +9,7 @@ const SORT_OPTIONS = [
 	{ id: 'duration', label: 'По длине' },
 ];
 
-export default function AllTracksView({ currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, filter }) {
+export default function AllTracksView({ currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, filter, allTracks = [] }) {
 	const [sort, setSort] = useState('default');
 	const [genre, setGenre] = useState(filter?.genre ?? 'all');
 	const [search, setSearch] = useState('');

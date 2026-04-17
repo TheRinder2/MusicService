@@ -63,7 +63,7 @@ export default function Sidebar({ activeView, onViewChange, playlists = [], onOp
 							onClick={() => onOpenPlaylist(pl)}
 							title={pl.name}
 						>
-							<AlbumArt gradientIndex={pl.gradient} size="xs" />
+							<AlbumArt gradientIndex={pl.gradient} size="xs" imageUrl={pl.coverUrl} />
 							<div className="playlist-info">
 								<span className="playlist-name">{pl.name}</span>
 								<span className="playlist-meta">{pl.tracks?.length ?? pl.trackCount} треков</span>
@@ -86,7 +86,7 @@ export default function Sidebar({ activeView, onViewChange, playlists = [], onOp
 			{/* Текущий трек — мини-превью внизу сайдбара */}
 			{currentTrack && (
 				<div className="sidebar-now-playing">
-					<AlbumArt gradientIndex={currentTrack.gradient} size="xs" />
+					<AlbumArt gradientIndex={currentTrack.gradient} size="xs" imageUrl={currentTrack.coverUrl} />
 					<div className="playlist-info" style={{ flex: 1, minWidth: 0 }}>
 						<span className="playlist-name" style={{ fontSize: 12 }}>{currentTrack.title}</span>
 						<span className="playlist-meta">{currentTrack.artist}</span>

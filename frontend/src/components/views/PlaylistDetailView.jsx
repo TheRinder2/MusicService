@@ -1,11 +1,11 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { PlayIcon, PauseIcon, ShuffleIcon, DotsIcon, ClockIcon, TrashIcon, EditIcon, PlusIcon } from '../Icons';
-import { tracks as allTracks } from '../../data/mockData';
 
 export default function PlaylistDetailView({
 	playlist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike,
 	onRemoveTrack, onEditPlaylist, onAddTracks,
+	allTracks = [],
 }) {
 	if (!playlist) return <div className="empty-state"><p>Плейлист не найден</p></div>;
 
@@ -35,7 +35,7 @@ export default function PlaylistDetailView({
 			{/* ── Hero ── */}
 			<div className="detail-hero">
 				<div className="detail-hero-art">
-					<AlbumArt gradientIndex={playlist.gradient} size={200} style={{ borderRadius: 16 }} />
+					<AlbumArt gradientIndex={playlist.gradient} size={200} style={{ borderRadius: 16 }} imageUrl={playlist.coverUrl} />
 				</div>
 				<div className="detail-hero-info">
 					<span className="detail-type-badge">Плейлист</span>
@@ -163,7 +163,7 @@ export default function PlaylistDetailView({
 					<div className="suggest-list">
 						{suggestions.map(track => (
 							<div key={track.id} className="suggest-item">
-								<AlbumArt gradientIndex={track.gradient} size="sm" />
+								<AlbumArt gradientIndex={track.gradient} size="sm" imageUrl={track.coverUrl} />
 								<div className="suggest-info">
 									<span className="suggest-title">{track.title}</span>
 									<span className="suggest-artist">{track.artist} · {track.genre}</span>

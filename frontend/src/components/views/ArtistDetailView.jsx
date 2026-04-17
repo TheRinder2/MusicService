@@ -1,11 +1,11 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { PlayIcon, PauseIcon, SparkleIcon, CheckIcon } from '../Icons';
-import { tracks as allTracks, albums as allAlbums } from '../../data/mockData';
 
 export default function ArtistDetailView({
 	artist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate,
 	followedArtists, onToggleFollow,
+	allTracks = [], allAlbums = [],
 }) {
 	if (!artist) return <div className="empty-state"><p>Артист не найден</p></div>;
 
@@ -21,12 +21,13 @@ export default function ArtistDetailView({
 			{/* ── Hero-баннер ── */}
 			<div className="artist-hero">
 				<div className="artist-hero-bg">
-					<AlbumArt
-						gradientIndex={artist.gradient}
-						size={180}
-						rounded
-						style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}
-					/>
+						<AlbumArt
+							gradientIndex={artist.gradient}
+							size={180}
+							rounded
+							imageUrl={artist.coverUrl}
+							style={{ boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}
+						/>
 				</div>
 				<div className="artist-hero-info">
 					<div className="artist-verified">
@@ -106,7 +107,7 @@ export default function ArtistDetailView({
 								style={{ cursor: 'pointer' }}
 							>
 								<div className="album-card-art">
-									<AlbumArt gradientIndex={album.gradient} size="2xl" />
+									<AlbumArt gradientIndex={album.gradient} size="2xl" imageUrl={album.coverUrl} />
 								</div>
 								<span className="album-card-title">{album.title}</span>
 								<span className="album-card-artist">{album.year} · Альбом</span>
@@ -120,12 +121,13 @@ export default function ArtistDetailView({
 			<section className="home-section">
 				<h3 className="section-title">Об артисте</h3>
 				<div className="artist-bio-card">
-					<AlbumArt
-						gradientIndex={artist.gradient}
-						size={120}
-						rounded
-						style={{ flexShrink: 0, boxShadow: '0 8px 32px rgba(0,0,0,0.3)' }}
-					/>
+						<AlbumArt
+							gradientIndex={artist.gradient}
+							size={120}
+							rounded
+							imageUrl={artist.coverUrl}
+							style={{ flexShrink: 0, boxShadow: '0 8px 32px rgba(0,0,0,0.3)' }}
+						/>
 					<div className="artist-bio-text">
 						<p className="artist-bio-desc">
 							{artist.name} — один из самых самобытных исполнителей в жанре{' '}

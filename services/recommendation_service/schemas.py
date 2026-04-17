@@ -1,13 +1,26 @@
 from pydantic import BaseModel
-from typing import List, Optional
+
 
 class TrackRecommendation(BaseModel):
     id: int
     title: str
     artist: str
+    artistId: int
+    album: str
+    albumId: int
+    duration: str
+    durationSec: int
+    gradient: int
     genre: str
-    similarity: float
+    plays: str
+    playsCount: int
+    audioUrl: str
+    coverUrl: str | None = None
+    trackNumber: int
+    score: float
+    reasons: list[str]
+
 
 class RecommendationResponse(BaseModel):
-    user_id: int
-    recommendations: List[TrackRecommendation]
+    userId: int
+    recommendations: list[TrackRecommendation]

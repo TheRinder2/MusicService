@@ -1,7 +1,6 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { PlayIcon, PauseIcon, ChevronRightIcon } from '../Icons';
-import { tracks, recentlyPlayed, genres, albums, playlists } from '../../data/mockData';
 
 function getGreeting() {
 	const h = new Date().getHours();
@@ -25,7 +24,7 @@ function RecentCard({ item, onPlay, onNavigate }) {
 	return (
 		<div className="recent-card" onDoubleClick={handleClick} onClick={type !== 'track' ? handleClick : undefined}
 			style={{ cursor: 'pointer' }}>
-			<AlbumArt gradientIndex={data.gradient} size="lg" />
+			<AlbumArt gradientIndex={data.gradient} size="lg" imageUrl={data.coverUrl} />
 			<div className="recent-card-info">
 				<span className="recent-card-title">{title}</span>
 				<span className="recent-card-sub">{label}</span>
@@ -46,7 +45,7 @@ function QuickCard({ item, onPlay, onNavigate }) {
 
 	return (
 		<div className="quick-card" onClick={handleClick}>
-			<AlbumArt gradientIndex={data.gradient} size={52} style={{ borderRadius: 8 }} />
+			<AlbumArt gradientIndex={data.gradient} size={52} style={{ borderRadius: 8 }} imageUrl={data.coverUrl} />
 			<span className="quick-card-title">{title}</span>
 		</div>
 	);
@@ -70,11 +69,11 @@ function GenreCard({ genre, onNavigate }) {
 }
 
 function AlbumCard({ album, onPlay, onNavigate }) {
-	const albumTracks = tracks.filter(t => t.album === album.title);
+	const albumTracks = album.tracks ?? [];
 	return (
 		<div className="album-card" onClick={() => onNavigate('album', album)} style={{ cursor: 'pointer' }}>
 			<div className="album-card-art">
-				<AlbumArt gradientIndex={album.gradient} size="2xl" />
+				<AlbumArt gradientIndex={album.gradient} size="2xl" imageUrl={album.coverUrl} />
 				<button
 					className="album-play-btn"
 					onClick={e => { e.stopPropagation(); albumTracks[0] && onPlay(albumTracks[0], albumTracks); }}
@@ -88,9 +87,18 @@ function AlbumCard({ album, onPlay, onNavigate }) {
 	);
 }
 
-export default function HomeView({ currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate }) {
-	const topTracks = tracks.slice(0, 8);
-	const featuredAlbums = albums.slice(0, 5);
+export default function HomeView({
+	currentTrack,
+	isPlaying,
+	onPlay,
+	likedTracks,
+	onToggleLike,
+	onNavigate,
+	topTracks = [],
+	featuredAlbums = [],
+	genres = [],
+	recentlyPlayed = [],
+}) {
 
 	return (
 		<div className="home-view">
@@ -142,7 +150,7 @@ export default function HomeView({ currentTrack, isPlaying, onPlay, likedTracks,
 							key={track.id} track={track} index={i}
 							isActive={currentTrack?.id === track.id}
 							isPlaying={isPlaying}
-							onPlay={(t) => onPlay(t, tracks)}
+							onPlay={(t) => onPlay(t, topTracks)}
 							isLiked={likedTracks.has(track.id)}
 							onToggleLike={onToggleLike}
 						/>

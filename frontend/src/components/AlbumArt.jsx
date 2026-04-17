@@ -24,7 +24,7 @@ const sizes = {
  * @param {boolean} rounded - скруглить до круга (для артистов)
  * @param {boolean} playing - анимация пульсации для активного трека
  */
-export default function AlbumArt({ gradientIndex = 0, size = 'md', rounded = false, playing = false, style = {} }) {
+export default function AlbumArt({ gradientIndex = 0, size = 'md', rounded = false, playing = false, style = {}, imageUrl = null }) {
 	const px = typeof size === 'number' ? size : (sizes[size] ?? 64);
 	const gradient = gradients[gradientIndex % gradients.length];
 	const iconSize = Math.round(px * 0.35);
@@ -50,6 +50,19 @@ export default function AlbumArt({ gradientIndex = 0, size = 'md', rounded = fal
 				...style,
 			}}
 		>
+			{imageUrl && (
+				<img
+					src={imageUrl}
+					alt=""
+					style={{
+						position: 'absolute',
+						inset: 0,
+						width: '100%',
+						height: '100%',
+						objectFit: 'cover',
+					}}
+				/>
+			)}
 			{/* Декоративные круги создают глубину и текстуру */}
 			<div style={{
 				position: 'absolute', top: '10%', right: '10%',

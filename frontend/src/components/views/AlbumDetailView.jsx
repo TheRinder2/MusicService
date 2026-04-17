@@ -1,9 +1,8 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { PlayIcon, PauseIcon, ShuffleIcon, DotsIcon, ClockIcon } from '../Icons';
-import { tracks as allTracks, artists } from '../../data/mockData';
 
-export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate }) {
+export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate, allTracks = [], allArtists = [] }) {
 	if (!album) return <div className="empty-state"><p>Альбом не найден</p></div>;
 
 	// Треки этого альбома
@@ -16,21 +15,21 @@ export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay
 	const playAll = () => albumTracks.length > 0 && onPlay(albumTracks[0], albumTracks);
 
 	// Артист этого альбома
-	const artistData = artists.find(a => a.name === album.artist);
+	const artistData = allArtists.find(a => a.name === album.artist);
 
 	return (
 		<div className="detail-view">
 			{/* ── Hero ── */}
 			<div className="detail-hero">
 				<div className="detail-hero-art">
-					<AlbumArt gradientIndex={album.gradient} size={200} style={{ borderRadius: 16 }} />
+					<AlbumArt gradientIndex={album.gradient} size={200} style={{ borderRadius: 16 }} imageUrl={album.coverUrl} />
 				</div>
 				<div className="detail-hero-info">
 					<span className="detail-type-badge">Альбом · {album.year}</span>
 					<h1 className="detail-title">{album.title}</h1>
 					<div className="detail-artist-row">
 						{artistData && (
-							<AlbumArt gradientIndex={artistData.gradient} size={28} rounded style={{ marginRight: 8 }} />
+							<AlbumArt gradientIndex={artistData.gradient} size={28} rounded style={{ marginRight: 8 }} imageUrl={artistData.coverUrl} />
 						)}
 						<span
 							className="detail-artist-link"
@@ -101,7 +100,7 @@ export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay
 						className="artist-about-card"
 						onClick={() => onNavigate('artist', artistData)}
 					>
-						<AlbumArt gradientIndex={artistData.gradient} size={80} rounded />
+						<AlbumArt gradientIndex={artistData.gradient} size={80} rounded imageUrl={artistData.coverUrl} />
 						<div className="artist-about-info">
 							<span className="artist-about-name">{artistData.name}</span>
 							<span className="artist-about-followers">{artistData.followers} слушателей</span>

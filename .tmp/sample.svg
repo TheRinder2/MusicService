@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2C3E50"/><stop offset="1" stop-color="#4286F4"/></linearGradient></defs>
+<rect width="1200" height="1200" fill="url(#g)"/>
+<circle cx="900" cy="300" r="220" fill="rgba(255,255,255,0.10)"/>
+<circle cx="200" cy="1080" r="320" fill="rgba(0,0,0,0.12)"/>
+<text x="80" y="980" fill="white" font-size="90" font-family="Arial, sans-serif">Neon Genesis</text>
+</svg>

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import { PlayIcon, HeartIcon, PlusIcon } from '../Icons';
-import { albums, artists, tracks } from '../../data/mockData';
 
 const tabs = [
 	{ id: 'playlists', label: 'Плейлисты' },
@@ -12,10 +11,10 @@ const tabs = [
 
 export default function LibraryView({
 	likedTracks, onPlay, currentTrack, isPlaying,
-	playlists, onOpenPlaylist, onCreatePlaylist, onNavigate,
+	playlists, onOpenPlaylist, onCreatePlaylist, onNavigate, albums = [], artists = [], allTracks = [],
 }) {
 	const [activeTab, setActiveTab] = useState('playlists');
-	const likedList = tracks.filter(t => likedTracks.has(t.id));
+	const likedList = allTracks.filter(t => likedTracks.has(t.id));
 
 	return (
 		<div className="library-view">
@@ -66,7 +65,7 @@ export default function LibraryView({
 								onClick={() => onOpenPlaylist(pl)}
 								style={{ cursor: 'pointer' }}
 							>
-								<AlbumArt gradientIndex={pl.gradient} size="md" />
+								<AlbumArt gradientIndex={pl.gradient} size="md" imageUrl={pl.coverUrl} />
 								<div className="library-row-info">
 									<span className="library-row-title">{pl.name}</span>
 									<span className="library-row-meta">Плейлист · {pl.tracks?.length ?? pl.trackCount} треков</span>
@@ -96,7 +95,7 @@ export default function LibraryView({
 								onClick={() => onNavigate('album', al)}
 								style={{ cursor: 'pointer' }}
 							>
-								<AlbumArt gradientIndex={al.gradient} size="md" />
+								<AlbumArt gradientIndex={al.gradient} size="md" imageUrl={al.coverUrl} />
 								<div className="library-row-info">
 									<span className="library-row-title">{al.title}</span>
 									<span className="library-row-meta">Альбом · {al.artist} · {al.year}</span>
@@ -104,7 +103,7 @@ export default function LibraryView({
 								<button className="icon-btn library-play" title="Воспроизвести"
 									onClick={e => {
 										e.stopPropagation();
-										const t = tracks.filter(t => t.album === al.title);
+										const t = allTracks.filter(t => t.album === al.title);
 										if (t.length) onPlay(t[0], t);
 									}}>
 									<PlayIcon size={18} />
@@ -124,7 +123,7 @@ export default function LibraryView({
 								onClick={() => onNavigate('artist', ar)}
 								style={{ cursor: 'pointer' }}
 							>
-								<AlbumArt gradientIndex={ar.gradient} size="md" rounded />
+								<AlbumArt gradientIndex={ar.gradient} size="md" rounded imageUrl={ar.coverUrl} />
 								<div className="library-row-info">
 									<span className="library-row-title">{ar.name}</span>
 									<span className="library-row-meta">Артист · {ar.followers} слушателей</span>
@@ -152,6 +151,7 @@ export default function LibraryView({
 									<AlbumArt
 										gradientIndex={track.gradient}
 										size="md"
+										imageUrl={track.coverUrl}
 										playing={currentTrack?.id === track.id && isPlaying}
 									/>
 									<div className="library-row-info">

@@ -1,7 +1,11 @@
-fastapi==0.110.0
-uvicorn==0.27.1
-sqlalchemy==2.0.27
+alembic==1.13.2
+email-validator==2.2.0
+fastapi==0.115.0
+passlib==1.7.4
+PyJWT==2.9.0
+pydantic==2.9.2
+pydantic-settings==2.5.2
 psycopg2-binary==2.9.9
-pydantic==2.6.1
-pydantic-settings==2.1.0
 python-dotenv==1.0.1
+sqlalchemy==2.0.35
+uvicorn==0.31.0

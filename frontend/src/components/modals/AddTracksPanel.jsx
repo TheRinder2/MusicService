@@ -1,9 +1,8 @@
 import { useState, useMemo } from 'react';
 import AlbumArt from '../AlbumArt';
 import { CloseIcon, PlusIcon, CheckIcon, SearchIcon } from '../Icons';
-import { tracks as allTracks } from '../../data/mockData';
 
-export default function AddTracksPanel({ playlist, onClose, onAdd }) {
+export default function AddTracksPanel({ playlist, onClose, onAdd, allTracks = [] }) {
 	const [search, setSearch] = useState('');
 	// Множество id треков, уже добавленных в этой сессии (для анимации)
 	const [justAdded, setJustAdded] = useState(new Set());
@@ -87,7 +86,7 @@ export default function AddTracksPanel({ playlist, onClose, onAdd }) {
 									key={track.id}
 									className={`add-track-item ${inList ? 'in-playlist' : ''}`}
 								>
-									<AlbumArt gradientIndex={track.gradient} size="xs" />
+									<AlbumArt gradientIndex={track.gradient} size="xs" imageUrl={track.coverUrl} />
 									<div className="add-track-info">
 										<span className="add-track-title">{track.title}</span>
 										<span className="add-track-meta">{track.artist} · {track.genre}</span>

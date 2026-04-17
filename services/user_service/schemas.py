@@ -1,29 +1,92 @@
+from datetime import datetime
+
 from pydantic import BaseModel
-from typing import List, Optional
 
-class InteractionBase(BaseModel):
-    track_id: int
-    rating: int
 
-class InteractionCreate(InteractionBase):
-    pass
-
-class Interaction(InteractionBase):
-    id: int
-    user_id: int
-
-    class Config:
-        from_attributes = True
-
-class UserBase(BaseModel):
+class RegisterRequest(BaseModel):
     username: str
     email: str
+    password: str
+    displayName: str
 
-class UserCreate(UserBase):
-    pass
 
-class User(UserBase):
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    accessToken: str
+    tokenType: str = "bearer"
+
+
+class ProfileResponse(BaseModel):
     id: int
-    
-    class Config:
-        from_attributes = True
+    username: str
+    email: str
+    displayName: str
+    handle: str
+    joinedYear: int
+
+
+class IdListResponse(BaseModel):
+    ids: list[int]
+
+
+class HistoryEntryResponse(BaseModel):
+    id: int
+    trackId: int
+    playedAt: datetime
+
+
+class PlaylistTrackRef(BaseModel):
+    id: int
+    trackId: int
+    position: int
+
+
+class PlaylistResponse(BaseModel):
+    id: int
+    name: str
+    description: str | None = None
+    gradient: int
+    trackCount: int
+    trackIds: list[int]
+
+
+class PlaylistCreateRequest(BaseModel):
+    name: str
+    description: str | None = None
+    gradient: int = 0
+
+
+class PlaylistUpdateRequest(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    gradient: int | None = None
+
+
+class InteractionCreateRequest(BaseModel):
+    trackId: int
+    interactionType: str
+    weight: int = 1
+
+
+class InteractionResponse(BaseModel):
+    id: int
+    trackId: int
+    interactionType: str
+    weight: int
+    createdAt: datetime
+
+
+class HistoryCreateRequest(BaseModel):
+    trackId: int
+
+
+class InternalUserSignalsResponse(BaseModel):
+    userId: int
+    likedTrackIds: list[int]
+    historyTrackIds: list[int]
+    followedArtistIds: list[int]
+    playlistTrackIds: list[int]

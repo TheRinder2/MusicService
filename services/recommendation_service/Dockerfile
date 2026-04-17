@@ -3,10 +3,7 @@ FROM python:3.10.14-slim-bullseye
 
 WORKDIR /app
 
-# Install system dependencies for numpy/pandas/sklearn if needed
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    curl \
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

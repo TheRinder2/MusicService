@@ -15,310 +15,612 @@ import EditPlaylistModal from './components/modals/EditPlaylistModal';
 import AddTracksPanel from './components/modals/AddTracksPanel';
 import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
-import { tracks, playlists as initialPlaylists } from './data/mockData';
+import { api, loginDemo } from './api/client';
+
+
+function buildPlaylistMap(playlists, tracks) {
+  const tracksById = new Map(tracks.map((track) => [track.id, track]));
+  return playlists.map((playlist) => ({
+    ...playlist,
+    id: String(playlist.id),
+    tracks: (playlist.trackIds || []).map((trackId) => tracksById.get(trackId)).filter(Boolean),
+  }));
+}
+
+
+function withAlbumTracks(albums, tracks) {
+  return albums.map((album) => ({
+    ...album,
+    tracks: tracks.filter((track) => track.albumId === album.id),
+  }));
+}
+
+
+function makeRecentItems(historyEntries, tracks, playlists, albums) {
+  const tracksById = new Map(tracks.map((track) => [track.id, track]));
+  const recentTracks = historyEntries
+    .map((entry) => tracksById.get(entry.trackId))
+    .filter(Boolean)
+    .slice(0, 4)
+    .map((track) => ({ type: 'track', data: track }));
+
+  const extraItems = [];
+  if (playlists[0]) extraItems.push({ type: 'playlist', data: playlists[0] });
+  if (albums[0]) extraItems.push({ type: 'album', data: albums[0] });
+
+  return [...recentTracks, ...extraItems].slice(0, 6);
+}
+
+
+function mapActivity(historyEntries, tracks) {
+  const tracksById = new Map(tracks.map((track) => [track.id, track]));
+  return historyEntries
+    .map((entry) => tracksById.get(entry.trackId))
+    .filter(Boolean)
+    .slice(0, 5)
+    .map((track, index) => ({
+      label: track.title,
+      sub: track.artist,
+      gradient: track.gradient,
+      coverUrl: track.coverUrl,
+      time: index === 0 ? 'Только что' : `${index + 1}ч назад`,
+    }));
+}
+
+
+function mergeSearchResults(searchResults, playlists, query) {
+  const normalizedQuery = query.toLowerCase();
+  const playlistResults = playlists
+    .filter((playlist) => playlist.name.toLowerCase().includes(normalizedQuery) || (playlist.description ?? '').toLowerCase().includes(normalizedQuery));
+  return {
+    ...searchResults,
+    playlists: playlistResults,
+  };
+}
+
 
 export default function App() {
-	console.log("Рендер!");
-	// ── Тема ─────────────────────────────────────────────────────────────────
-	const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
-	useEffect(() => {
-		document.documentElement.setAttribute('data-theme', theme);
-		localStorage.setItem('bq-theme', theme);
-	}, [theme]);
-	const toggleTheme = () => setTheme(t => t === 'dark' ? 'light' : 'dark');
+  const audioRef = useRef(null);
+  const historyTrackRef = useRef(null);
+  const loadedTrackIdRef = useRef(null);
+  const toastCounter = useRef(0);
 
-	// ── Навигационный стек ────────────────────────────────────────────────────
-	const [navStack, setNavStack] = useState([{ view: 'home' }]);
-	const currentNav = navStack[navStack.length - 1];
-	const canGoBack = navStack.length > 1;
+  const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
+  const [navStack, setNavStack] = useState([{ view: 'home' }]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
+  const [editingPlaylist, setEditingPlaylist] = useState(null);
+  const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
+  const [showQueue, setShowQueue] = useState(false);
+  const [toasts, setToasts] = useState([]);
 
-	const switchMainView = (view) => { setNavStack([{ view }]); setSearchQuery(''); };
-	const navigate = useCallback((view, data = null) => {
-		setNavStack(prev => [...prev, { view, data }]);
-	}, []);
-	const goBack = () => setNavStack(prev => prev.length > 1 ? prev.slice(0, -1) : prev);
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem('bq-token') ?? '');
+  const [profile, setProfile] = useState(null);
+  const [allTracks, setAllTracks] = useState([]);
+  const [albums, setAlbums] = useState([]);
+  const [artists, setArtists] = useState([]);
+  const [genres, setGenres] = useState([]);
+  const [homeData, setHomeData] = useState({ topTracks: [], featuredAlbums: [], genres: [], trendingArtists: [] });
+  const [playlists, setPlaylists] = useState([]);
+  const [historyEntries, setHistoryEntries] = useState([]);
+  const [followedArtists, setFollowedArtists] = useState(new Set());
+  const [likedTracks, setLikedTracks] = useState(new Set());
+  const [searchResults, setSearchResults] = useState({ tracks: [], albums: [], artists: [] });
+  const [recommendations, setRecommendations] = useState([]);
+  const [isBootstrapping, setIsBootstrapping] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState('');
 
-	// ── Поиск ─────────────────────────────────────────────────────────────────
-	const [searchQuery, setSearchQuery] = useState('');
-	const handleSearch = (q) => {
-		setSearchQuery(q);
-		if (q && currentNav.view !== 'search') setNavStack([{ view: 'search' }]);
-	};
+  const [queue, setQueue] = useState([]);
+  const [queueIndex, setQueueIndex] = useState(0);
+  const [currentTrack, setCurrentTrack] = useState(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [volume, setVolume] = useState(70);
+  const [isShuffle, setIsShuffle] = useState(false);
+  const [repeatMode, setRepeatMode] = useState('off');
 
-	// ── Плейлисты ─────────────────────────────────────────────────────────────
-	const [userPlaylists, setUserPlaylists] = useState(() =>
-		initialPlaylists.map(pl => ({
-			...pl,
-			tracks: tracks.filter((_, i) => i % (pl.gradient + 2) === 0).slice(0, 8),
-		}))
-	);
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('bq-theme', theme);
+  }, [theme]);
 
-	// Создание нового плейлиста
-	const createPlaylist = (name, description, gradientIdx) => {
-		const newPl = {
-			id: 'pl-' + Date.now(),
-			name, description,
-			gradient: gradientIdx,
-			trackCount: 0,
-			tracks: [],
-		};
-		setUserPlaylists(prev => [...prev, newPl]);
-		showToast('Плейлист «' + name + '» создан');
-		setShowCreatePlaylist(false);
-		navigate('playlist', newPl);
-	};
+  useEffect(() => {
+    localStorage.setItem('bq-token', authToken);
+  }, [authToken]);
 
-	// Редактирование (название, описание, обложка)
-	const updatePlaylist = (playlistId, updates) => {
-		setUserPlaylists(prev => prev.map(pl =>
-			pl.id === playlistId ? { ...pl, ...updates } : pl
-		));
-		// Обновляем и данные в стеке навигации чтобы заголовок обновился
-		setNavStack(prev => prev.map(item =>
-			item.view === 'playlist' && item.data?.id === playlistId
-				? { ...item, data: { ...item.data, ...updates } }
-				: item
-		));
-		showToast('Плейлист обновлён');
-		setEditingPlaylist(null);
-	};
+  const currentNav = navStack[navStack.length - 1];
+  const canGoBack = navStack.length > 1;
+  const mainView = navStack[0]?.view ?? 'home';
 
-	// Добавление трека в плейлист
-	const addTrackToPlaylist = (playlistId, track) => {
-		setUserPlaylists(prev => prev.map(pl => {
-			if (pl.id !== playlistId) return pl;
-			if (pl.tracks.find(t => t.id === track.id)) return pl; // уже есть
-			const newTracks = [...pl.tracks, track];
-			return { ...pl, tracks: newTracks, trackCount: newTracks.length };
-		}));
-	};
+  const showToast = useCallback((message, type = 'success') => {
+    const id = ++toastCounter.current;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => setToasts((prev) => prev.filter((toast) => toast.id !== id)), 3000);
+  }, []);
 
-	// Удаление трека из плейлиста
-	const removeTrackFromPlaylist = (playlistId, trackId) => {
-		setUserPlaylists(prev => prev.map(pl => {
-			if (pl.id !== playlistId) return pl;
-			const newTracks = pl.tracks.filter(t => t.id !== trackId);
-			return { ...pl, tracks: newTracks, trackCount: newTracks.length };
-		}));
-	};
+  const hydrateAndSetPlaylists = useCallback((playlistPayload, trackPayload) => {
+    setPlaylists(buildPlaylistMap(playlistPayload, trackPayload));
+  }, []);
 
-	// ── Подписки на артистов ──────────────────────────────────────────────────
-	// ── Toast — объявляем первым, т.к. используется в коллбэках ниже ─────────
-	// useRef-счётчик гарантирует уникальность ключей даже при мгновенных вызовах
-	const toastCounter = useRef(0);
-	const [toasts, setToasts] = useState([]);
+  const bootstrap = useCallback(async () => {
+    setIsBootstrapping(true);
+    setBootstrapError('');
+    try {
+      let token = authToken;
+      if (!token) {
+        const loginResponse = await loginDemo();
+        token = loginResponse.accessToken;
+        setAuthToken(token);
+      }
 
-	// useCallback — стабильная ссылка на функцию, зависимостей нет (только ref)
-	const showToast = useCallback((message, type = 'success') => {
-		const id = ++toastCounter.current;
-		setToasts(prev => [...prev, { id, message, type }]);
-		setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
-	}, []);
+      const [
+        me,
+        home,
+        tracks,
+        albumList,
+        artistList,
+        genreList,
+        likes,
+        history,
+        playlistList,
+        follows,
+      ] = await Promise.all([
+        api.me(token),
+        api.musicHome(),
+        api.tracks('limit=100&sort=popular'),
+        api.albums('limit=50'),
+        api.artists('limit=30'),
+        api.genres(),
+        api.likes(token),
+        api.history(token),
+        api.playlists(token),
+        api.follows(token),
+      ]);
 
-	// ── Модалки ───────────────────────────────────────────────────────────────
-	const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
-	const [editingPlaylist, setEditingPlaylist] = useState(null);
-	const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
-	const [showQueue, setShowQueue] = useState(false);
+      const hydratedAlbums = withAlbumTracks(albumList, tracks);
+      const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, tracks);
 
-	// ── Подписки на артистов ──────────────────────────────────────────────────
-	const [followedArtists, setFollowedArtists] = useState(new Set(['ar1', 'ar3']));
+      setProfile(me);
+      setHomeData({ ...home, featuredAlbums: hydratedHomeAlbums });
+      setAllTracks(tracks);
+      setAlbums(hydratedAlbums);
+      setArtists(artistList);
+      setGenres(genreList);
+      setLikedTracks(new Set(likes.ids));
+      setHistoryEntries(history);
+      hydrateAndSetPlaylists(playlistList, tracks);
+      setFollowedArtists(new Set(follows.ids));
+      setQueue(tracks.slice(0, 15));
+      setCurrentTrack((prev) => prev ?? tracks[0] ?? null);
 
-	const toggleFollowArtist = useCallback((artistId) => {
-		setFollowedArtists(prev => {
-			const next = new Set(prev);
-			if (next.has(artistId)) {
-				next.delete(artistId);
-				showToast('Подписка отменена', 'info');
-			} else {
-				next.add(artistId);
-				showToast('Вы подписались на исполнителя');
-			}
-			return next;
-		});
-	}, [showToast]);
+      const recommendationResponse = await api.recommendations(me.id);
+      setRecommendations(recommendationResponse.recommendations ?? []);
+    } catch (error) {
+      setBootstrapError(error.message || 'Не удалось загрузить данные');
+    } finally {
+      setIsBootstrapping(false);
+    }
+  }, [authToken, hydrateAndSetPlaylists]);
 
-	// ── Плеер ─────────────────────────────────────────────────────────────────
-	const [queue, setQueue] = useState(tracks.slice(0, 15));
-	const [queueIndex, setQueueIndex] = useState(0);
-	const [currentTrack, setCurrentTrack] = useState(tracks[0]);
-	const [isPlaying, setIsPlaying] = useState(false);
-	const [progress, setProgress] = useState(0);
-	const [volume, setVolume] = useState(70);
-	const [isShuffle, setIsShuffle] = useState(false);
-	const [repeatMode, setRepeatMode] = useState('off');
+  useEffect(() => {
+    bootstrap();
+  }, [bootstrap]);
 
-	const [likedTracks, setLikedTracks] = useState(new Set([1, 3, 6, 12]));
-	const toggleLike = useCallback((trackId) => {
-		setLikedTracks(prev => {
-			const next = new Set(prev);
-			if (next.has(trackId)) { next.delete(trackId); showToast('Убрано из избранного', 'info'); }
-			else { next.add(trackId); showToast('Добавлено в избранное'); }
-			return next;
-		});
-	}, [showToast]);
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setSearchResults({ tracks: [], albums: [], artists: [] });
+      return;
+    }
 
-	const playTrack = (track, newQueue = null) => {
-		if (currentTrack?.id === track.id) { setIsPlaying(p => !p); return; }
-		if (newQueue) { setQueue(newQueue); setQueueIndex(newQueue.findIndex(t => t.id === track.id)); }
-		setCurrentTrack(track); setIsPlaying(true); setProgress(0);
-	};
+    const timeout = setTimeout(async () => {
+      try {
+        const result = await api.search(searchQuery.trim());
+        setSearchResults(result);
+      } catch (error) {
+        showToast('Поиск временно недоступен', 'info');
+      }
+    }, 250);
 
-	const playPrev = () => {
-		if (progress > 3) { setProgress(0); return; }
-		const idx = isShuffle ? Math.floor(Math.random() * queue.length) : (queueIndex - 1 + queue.length) % queue.length;
-		setQueueIndex(idx); setCurrentTrack(queue[idx]); setProgress(0);
-	};
-	const playNext = () => {
-		const idx = isShuffle ? Math.floor(Math.random() * queue.length) : (queueIndex + 1) % queue.length;
-		setQueueIndex(idx); setCurrentTrack(queue[idx]); setProgress(0);
-	};
-	const toggleRepeat = () => setRepeatMode(m => m === 'off' ? 'all' : m === 'all' ? 'one' : 'off');
+    return () => clearTimeout(timeout);
+  }, [searchQuery, showToast]);
 
-	const mainView = navStack[0]?.view ?? 'home';
+  useEffect(() => {
+    if (!audioRef.current) return;
+    audioRef.current.volume = volume / 100;
+  }, [volume]);
 
-	// Общие пропсы — передаются во все view
-	const sharedProps = {
-		currentTrack, isPlaying,
-		onPlay: playTrack,
-		likedTracks, onToggleLike: toggleLike,
-		onNavigate: navigate,
-	};
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !currentTrack?.audioUrl) return;
+    if (loadedTrackIdRef.current !== currentTrack.id) {
+      audio.src = currentTrack.audioUrl;
+      audio.load();
+      loadedTrackIdRef.current = currentTrack.id;
+    }
+    if (isPlaying) {
+      audio.play().catch(() => setIsPlaying(false));
+    } else {
+      audio.pause();
+    }
+  }, [currentTrack, isPlaying]);
 
-	// Актуальный плейлист из стейта (не из navStack.data, который устаревает при добавлении треков)
-	const activePlaylist = currentNav.view === 'playlist'
-		? userPlaylists.find(p => p.id === currentNav.data?.id) ?? currentNav.data
-		: null;
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return undefined;
 
-	return (
-		<div className="app-layout">
-			<Sidebar
-				activeView={mainView}
-				onViewChange={switchMainView}
-				playlists={userPlaylists}
-				onOpenPlaylist={(pl) => navigate('playlist', pl)}
-				onCreatePlaylist={() => setShowCreatePlaylist(true)}
-				currentTrack={currentTrack}
-			/>
+    const handleTimeUpdate = () => setProgress(audio.currentTime || 0);
+    const handleLoadedMetadata = () => setProgress(audio.currentTime || 0);
+    const handleEnded = () => {
+      if (repeatMode === 'one') {
+        audio.currentTime = 0;
+        audio.play().catch(() => setIsPlaying(false));
+        return;
+      }
+      playNext();
+    };
 
-			<div className={`main-area${showQueue ? ' queue-open' : ''}`}>
-				<Header
-					theme={theme}
-					onToggleTheme={toggleTheme}
-					activeView={currentNav.view}
-					navData={currentNav.data}
-					onSearch={handleSearch}
-					canGoBack={canGoBack}
-					onGoBack={goBack}
-					onOpenProfile={() => navigate('profile')}
-				/>
+    audio.addEventListener('timeupdate', handleTimeUpdate);
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('ended', handleEnded);
 
-				<main className="content-area">
-					{currentNav.view === 'home' && <HomeView {...sharedProps} />}
+    return () => {
+      audio.removeEventListener('timeupdate', handleTimeUpdate);
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('ended', handleEnded);
+    };
+  });
 
-					{currentNav.view === 'search' && <SearchView {...sharedProps} query={searchQuery} />}
+  useEffect(() => {
+    if (!authToken || !currentTrack || historyTrackRef.current === currentTrack.id) return;
+    historyTrackRef.current = currentTrack.id;
+    api.addHistory(authToken, currentTrack.id)
+      .then((history) => setHistoryEntries(history))
+      .catch(() => {});
+  }, [authToken, currentTrack]);
 
-					{currentNav.view === 'library' && (
-						<LibraryView
-							{...sharedProps}
-							playlists={userPlaylists}
-							onOpenPlaylist={(pl) => navigate('playlist', pl)}
-							onCreatePlaylist={() => setShowCreatePlaylist(true)}
-						/>
-					)}
+  const toggleTheme = () => setTheme((value) => (value === 'dark' ? 'light' : 'dark'));
+  const switchMainView = (view) => { setNavStack([{ view }]); setSearchQuery(''); };
+  const navigate = useCallback((view, data = null) => setNavStack((prev) => [...prev, { view, data }]), []);
+  const goBack = () => setNavStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+  const handleSearch = (query) => {
+    setSearchQuery(query);
+    if (query && currentNav.view !== 'search') setNavStack([{ view: 'search' }]);
+  };
 
-					{currentNav.view === 'profile' && (
-						<ProfileView
-							{...sharedProps}
-							playlists={userPlaylists}
-							followedArtists={followedArtists}
-							onToggleFollow={toggleFollowArtist}
-						/>
-					)}
+  const activePlaylist = currentNav.view === 'playlist'
+    ? playlists.find((playlist) => String(playlist.id) === String(currentNav.data?.id)) ?? currentNav.data
+    : null;
 
-					{currentNav.view === 'playlist' && (
-						<PlaylistDetailView
-							{...sharedProps}
-							playlist={activePlaylist}
-							onRemoveTrack={removeTrackFromPlaylist}
-							onEditPlaylist={(pl) => setEditingPlaylist(pl)}
-							onAddTracks={(pl) => setAddingTracksToPlaylist(pl)}
-						/>
-					)}
+  const createPlaylist = async (name, description, gradientIdx) => {
+    try {
+      const created = await api.createPlaylist(authToken, { name, description, gradient: gradientIdx });
+      const hydrated = buildPlaylistMap([...playlists, created], allTracks);
+      setPlaylists(hydrated);
+      showToast(`Плейлист «${name}» создан`);
+      setShowCreatePlaylist(false);
+      navigate('playlist', hydrated.find((playlist) => String(playlist.id) === String(created.id)));
+    } catch (error) {
+      showToast('Не удалось создать плейлист', 'info');
+    }
+  };
 
-					{currentNav.view === 'album' && (
-						<AlbumDetailView {...sharedProps} album={currentNav.data} />
-					)}
+  const updatePlaylist = async (playlistId, updates) => {
+    try {
+      const updated = await api.updatePlaylist(authToken, playlistId, updates);
+      const next = playlists.map((playlist) => (String(playlist.id) === String(playlistId) ? { ...playlist, ...buildPlaylistMap([updated], allTracks)[0] } : playlist));
+      setPlaylists(next);
+      setNavStack((prev) => prev.map((item) => (
+        item.view === 'playlist' && String(item.data?.id) === String(playlistId)
+          ? { ...item, data: next.find((playlist) => String(playlist.id) === String(playlistId)) }
+          : item
+      )));
+      showToast('Плейлист обновлён');
+      setEditingPlaylist(null);
+    } catch (error) {
+      showToast('Не удалось обновить плейлист', 'info');
+    }
+  };
 
-					{currentNav.view === 'artist' && (
-						<ArtistDetailView
-							{...sharedProps}
-							artist={currentNav.data}
-							followedArtists={followedArtists}
-							onToggleFollow={toggleFollowArtist}
-						/>
-					)}
+  const addTrackToPlaylist = async (playlistId, track) => {
+    try {
+      const updated = await api.addTrackToPlaylist(authToken, playlistId, track.id);
+      const next = playlists.map((playlist) => (String(playlist.id) === String(playlistId) ? buildPlaylistMap([updated], allTracks)[0] : playlist));
+      setPlaylists(next);
+      showToast(`Трек «${track.title}» добавлен`);
+    } catch (error) {
+      showToast('Не удалось добавить трек', 'info');
+    }
+  };
 
-					{currentNav.view === 'allTracks' && (
-						<AllTracksView {...sharedProps} filter={currentNav.data} />
-					)}
-				</main>
-			</div>
+  const removeTrackFromPlaylist = async (playlistId, trackId) => {
+    try {
+      const updated = await api.removeTrackFromPlaylist(authToken, playlistId, trackId);
+      const next = playlists.map((playlist) => (String(playlist.id) === String(playlistId) ? buildPlaylistMap([updated], allTracks)[0] : playlist));
+      setPlaylists(next);
+    } catch (error) {
+      showToast('Не удалось удалить трек', 'info');
+    }
+  };
 
-			{/* ── Панель очереди ── */}
-			<QueuePanel
-				open={showQueue}
-				queue={queue}
-				currentTrack={currentTrack}
-				onClose={() => setShowQueue(false)}
-				onPlay={playTrack}
-			/>
+  const toggleFollowArtist = useCallback(async (artistId) => {
+    try {
+      const isFollowed = followedArtists.has(artistId);
+      const response = isFollowed ? await api.unfollowArtist(authToken, artistId) : await api.followArtist(authToken, artistId);
+      setFollowedArtists(new Set(response.ids));
+      showToast(isFollowed ? 'Подписка отменена' : 'Вы подписались на исполнителя', isFollowed ? 'info' : 'success');
+    } catch (error) {
+      showToast('Не удалось обновить подписку', 'info');
+    }
+  }, [authToken, followedArtists, showToast]);
 
-			{/* ── Плеер ── */}
-			<Player
-				track={currentTrack} isPlaying={isPlaying}
-				onTogglePlay={() => setIsPlaying(p => !p)}
-				onPrev={playPrev} onNext={playNext}
-				volume={volume} onVolumeChange={setVolume}
-				progress={progress} onProgressChange={setProgress}
-				isShuffle={isShuffle} onToggleShuffle={() => setIsShuffle(p => !p)}
-				repeatMode={repeatMode} onToggleRepeat={toggleRepeat}
-				isLiked={likedTracks.has(currentTrack?.id)}
-				onToggleLike={() => toggleLike(currentTrack?.id)}
-				onToggleQueue={() => setShowQueue(p => !p)}
-				queueOpen={showQueue}
-			/>
+  const toggleLike = useCallback(async (trackId) => {
+    if (!trackId) return;
+    try {
+      const isLiked = likedTracks.has(trackId);
+      const response = isLiked ? await api.removeLike(authToken, trackId) : await api.addLike(authToken, trackId);
+      setLikedTracks(new Set(response.ids));
+      showToast(isLiked ? 'Убрано из избранного' : 'Добавлено в избранное', isLiked ? 'info' : 'success');
+    } catch (error) {
+      showToast('Не удалось обновить избранное', 'info');
+    }
+  }, [authToken, likedTracks, showToast]);
 
-			{/* ── Модалка создания плейлиста ── */}
-			{showCreatePlaylist && (
-				<CreatePlaylistModal
-					onClose={() => setShowCreatePlaylist(false)}
-					onCreate={createPlaylist}
-				/>
-			)}
+  const playTrack = (track, newQueue = null) => {
+    if (!track) return;
+    if (newQueue) {
+      setQueue(newQueue);
+      setQueueIndex(Math.max(0, newQueue.findIndex((item) => item.id === track.id)));
+    } else if (queue.length === 0) {
+      setQueue(allTracks);
+      setQueueIndex(Math.max(0, allTracks.findIndex((item) => item.id === track.id)));
+    }
 
-			{/* ── Модалка редактирования плейлиста ── */}
-			{editingPlaylist && (
-				<EditPlaylistModal
-					playlist={editingPlaylist}
-					onClose={() => setEditingPlaylist(null)}
-					onSave={(updates) => updatePlaylist(editingPlaylist.id, updates)}
-				/>
-			)}
+    if (currentTrack?.id === track.id) {
+      setIsPlaying((value) => !value);
+      return;
+    }
 
-			{/* ── Панель добавления треков ── */}
-			{addingTracksToPlaylist && (
-				<AddTracksPanel
-					playlist={userPlaylists.find(p => p.id === addingTracksToPlaylist.id) ?? addingTracksToPlaylist}
-					onClose={() => setAddingTracksToPlaylist(null)}
-					onAdd={(track) => addTrackToPlaylist(addingTracksToPlaylist.id, track)}
-				/>
-			)}
+    setCurrentTrack(track);
+    setProgress(0);
+    setIsPlaying(true);
+  };
 
-			{/* ── Тосты ── */}
-			<div className="toast-container">
-				{toasts.map(t => <Toast key={t.id} message={t.message} type={t.type} />)}
-			</div>
-		</div>
-	);
+  const playPrev = useCallback(() => {
+    if (!queue.length) return;
+    const audio = audioRef.current;
+    if ((audio?.currentTime || progress) > 3) {
+      if (audio) audio.currentTime = 0;
+      setProgress(0);
+      return;
+    }
+    const idx = isShuffle
+      ? Math.floor(Math.random() * queue.length)
+      : (queueIndex - 1 + queue.length) % queue.length;
+    setQueueIndex(idx);
+    setCurrentTrack(queue[idx]);
+    setProgress(0);
+    setIsPlaying(true);
+  }, [isShuffle, progress, queue, queueIndex]);
+
+  const playNext = useCallback(() => {
+    if (!queue.length) return;
+    if (repeatMode === 'off' && !isShuffle && queueIndex >= queue.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const idx = isShuffle
+      ? Math.floor(Math.random() * queue.length)
+      : (queueIndex + 1) % queue.length;
+    setQueueIndex(idx);
+    setCurrentTrack(queue[idx]);
+    setProgress(0);
+    setIsPlaying(true);
+  }, [isShuffle, queue, queueIndex, repeatMode]);
+
+  const toggleRepeat = () => setRepeatMode((mode) => (mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off'));
+
+  const onProgressChange = (value) => {
+    const nextProgress = typeof value === 'function' ? value(progress) : value;
+    setProgress(nextProgress);
+    if (audioRef.current) {
+      audioRef.current.currentTime = nextProgress;
+    }
+  };
+
+  const sharedProps = {
+    currentTrack,
+    isPlaying,
+    onPlay: playTrack,
+    likedTracks,
+    onToggleLike: toggleLike,
+    onNavigate: navigate,
+  };
+
+  const recentItems = makeRecentItems(historyEntries, allTracks, playlists, albums);
+  const profileActivity = mapActivity(historyEntries, allTracks);
+  const enrichedSearchResults = mergeSearchResults(searchResults, playlists, searchQuery || '');
+
+  if (isBootstrapping) {
+    return <div className="empty-state"><p>Загружаем BeatQuest...</p></div>;
+  }
+
+  if (bootstrapError) {
+    return (
+      <div className="empty-state">
+        <p>{bootstrapError}</p>
+        <button className="detail-play-btn" onClick={bootstrap}>Повторить</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-layout">
+      <audio ref={audioRef} preload="metadata" />
+
+      <Sidebar
+        activeView={mainView}
+        onViewChange={switchMainView}
+        playlists={playlists}
+        onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
+        onCreatePlaylist={() => setShowCreatePlaylist(true)}
+        currentTrack={currentTrack}
+      />
+
+      <div className={`main-area${showQueue ? ' queue-open' : ''}`}>
+        <Header
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          activeView={currentNav.view}
+          navData={currentNav.data}
+          onSearch={handleSearch}
+          canGoBack={canGoBack}
+          onGoBack={goBack}
+          onOpenProfile={() => navigate('profile')}
+        />
+
+        <main className="content-area">
+          {currentNav.view === 'home' && (
+            <HomeView
+              {...sharedProps}
+              topTracks={recommendations.length ? recommendations.slice(0, 8) : homeData.topTracks}
+              featuredAlbums={homeData.featuredAlbums}
+              genres={homeData.genres.length ? homeData.genres : genres}
+              recentlyPlayed={recentItems}
+            />
+          )}
+
+          {currentNav.view === 'search' && (
+            <SearchView
+              {...sharedProps}
+              query={searchQuery}
+              genres={genres}
+              artists={artists}
+              playlists={playlists}
+              searchResults={enrichedSearchResults}
+            />
+          )}
+
+          {currentNav.view === 'library' && (
+            <LibraryView
+              {...sharedProps}
+              playlists={playlists}
+              onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
+              onCreatePlaylist={() => setShowCreatePlaylist(true)}
+              albums={albums}
+              artists={artists}
+              allTracks={allTracks}
+            />
+          )}
+
+          {currentNav.view === 'profile' && (
+            <ProfileView
+              {...sharedProps}
+              playlists={playlists}
+              followedArtists={followedArtists}
+              onToggleFollow={toggleFollowArtist}
+              profile={profile}
+              allTracks={allTracks}
+              allArtists={artists}
+              recentActivity={profileActivity}
+            />
+          )}
+
+          {currentNav.view === 'playlist' && (
+            <PlaylistDetailView
+              {...sharedProps}
+              playlist={activePlaylist}
+              onRemoveTrack={removeTrackFromPlaylist}
+              onEditPlaylist={(playlist) => setEditingPlaylist(playlist)}
+              onAddTracks={(playlist) => setAddingTracksToPlaylist(playlist)}
+              allTracks={allTracks}
+            />
+          )}
+
+          {currentNav.view === 'album' && (
+            <AlbumDetailView
+              {...sharedProps}
+              album={currentNav.data}
+              allTracks={allTracks}
+              allArtists={artists}
+            />
+          )}
+
+          {currentNav.view === 'artist' && (
+            <ArtistDetailView
+              {...sharedProps}
+              artist={currentNav.data}
+              followedArtists={followedArtists}
+              onToggleFollow={toggleFollowArtist}
+              allTracks={allTracks}
+              allAlbums={albums}
+            />
+          )}
+
+          {currentNav.view === 'allTracks' && (
+            <AllTracksView
+              {...sharedProps}
+              filter={currentNav.data}
+              allTracks={allTracks}
+            />
+          )}
+        </main>
+      </div>
+
+      <QueuePanel
+        open={showQueue}
+        queue={queue}
+        currentTrack={currentTrack}
+        onClose={() => setShowQueue(false)}
+        onPlay={playTrack}
+      />
+
+      <Player
+        track={currentTrack}
+        isPlaying={isPlaying}
+        onTogglePlay={() => setIsPlaying((value) => !value)}
+        onPrev={playPrev}
+        onNext={playNext}
+        volume={volume}
+        onVolumeChange={setVolume}
+        progress={progress}
+        onProgressChange={onProgressChange}
+        isShuffle={isShuffle}
+        onToggleShuffle={() => setIsShuffle((value) => !value)}
+        repeatMode={repeatMode}
+        onToggleRepeat={toggleRepeat}
+        isLiked={likedTracks.has(currentTrack?.id)}
+        onToggleLike={() => toggleLike(currentTrack?.id)}
+        onToggleQueue={() => setShowQueue((value) => !value)}
+        queueOpen={showQueue}
+      />
+
+      {showCreatePlaylist && (
+        <CreatePlaylistModal
+          onClose={() => setShowCreatePlaylist(false)}
+          onCreate={createPlaylist}
+        />
+      )}
+
+      {editingPlaylist && (
+        <EditPlaylistModal
+          playlist={editingPlaylist}
+          onClose={() => setEditingPlaylist(null)}
+          onSave={(updates) => updatePlaylist(editingPlaylist.id, updates)}
+        />
+      )}
+
+      {addingTracksToPlaylist && (
+        <AddTracksPanel
+          playlist={playlists.find((playlist) => String(playlist.id) === String(addingTracksToPlaylist.id)) ?? addingTracksToPlaylist}
+          onClose={() => setAddingTracksToPlaylist(null)}
+          onAdd={(track) => addTrackToPlaylist(addingTracksToPlaylist.id, track)}
+          allTracks={allTracks}
+        />
+      )}
+
+      <div className="toast-container">
+        {toasts.map((toast) => <Toast key={toast.id} message={toast.message} type={toast.type} />)}
+      </div>
+    </div>
+  );
 }

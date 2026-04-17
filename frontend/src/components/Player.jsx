@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import AlbumArt from './AlbumArt';
 import {
 	PlayIcon, PauseIcon, SkipPrevIcon, SkipNextIcon,
@@ -25,14 +25,6 @@ export default function Player({
 	const [isMuted, setIsMuted] = useState(false);
 	const [prevVolume, setPrevVolume] = useState(volume);
 
-	useEffect(() => {
-		if (!isPlaying || !track) return;
-		const interval = setInterval(() => {
-			onProgressChange(p => p >= track.durationSec ? 0 : p + 1);
-		}, 1000);
-		return () => clearInterval(interval);
-	}, [isPlaying, track]);
-
 	const toggleMute = () => {
 		if (isMuted) { onVolumeChange(prevVolume); setIsMuted(false); }
 		else { setPrevVolume(volume); onVolumeChange(0); setIsMuted(true); }
@@ -46,7 +38,13 @@ export default function Player({
 			<div className="player-track">
 				{track ? (
 					<>
-						<AlbumArt gradientIndex={track.gradient} size="sm" playing={isPlaying} style={{ borderRadius: 8 }} />
+						<AlbumArt
+							gradientIndex={track.gradient}
+							size="sm"
+							playing={isPlaying}
+							style={{ borderRadius: 8 }}
+							imageUrl={track.coverUrl}
+						/>
 						<div className="player-track-info">
 							<span className="player-track-title">{track.title}</span>
 							<span className="player-track-artist">{track.artist}</span>

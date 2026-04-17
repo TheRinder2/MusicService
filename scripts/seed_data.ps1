@@ -1,14 +1,6 @@
-# Запуск скрипта seed_data через API Gateway (Windows PowerShell)
+# Повторная инициализация демо-данных через API Gateway.
 
-# Убедитесь что docker-compose up запущен!
-
-$env:MUSIC_URL = "http://localhost/api/music"
-$env:USER_URL = "http://localhost/api/users"
-
-Write-Host "🌱 Seeding data через API Gateway..." -ForegroundColor Green
-Write-Host "Music Service: $env:MUSIC_URL"
-Write-Host "User Service: $env:USER_URL"
-Write-Host ""
+$env:API_BASE_URL = "http://localhost/api"
 
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location "$scriptPath\.."

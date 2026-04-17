@@ -1,2 +1,2 @@
-CREATE DATABASE music_db;
-CREATE DATABASE user_db;
+CREATE DATABASE beatquest_music;
+CREATE DATABASE beatquest_users;

@@ -31,7 +31,7 @@ export default function QueuePanel({ open, queue, currentTrack, onClose, onPlay 
 							<>
 								<div className="queue-section-label">Сейчас играет</div>
 								<div className="queue-item current">
-									<AlbumArt gradientIndex={currentTrack.gradient} size="sm" playing />
+									<AlbumArt gradientIndex={currentTrack.gradient} size="sm" playing imageUrl={currentTrack.coverUrl} />
 									<div className="queue-item-info">
 										<span className="queue-item-title accent-text">{currentTrack.title}</span>
 										<span className="queue-item-artist">{currentTrack.artist}</span>
@@ -53,7 +53,7 @@ export default function QueuePanel({ open, queue, currentTrack, onClose, onPlay 
 								onDoubleClick={() => onPlay(track)}
 							>
 								<span className="queue-item-num">{i + 1}</span>
-								<AlbumArt gradientIndex={track.gradient} size="xs" />
+								<AlbumArt gradientIndex={track.gradient} size="xs" imageUrl={track.coverUrl} />
 								<div className="queue-item-info">
 									<span className="queue-item-title">{track.title}</span>
 									<span className="queue-item-artist">{track.artist}</span>
