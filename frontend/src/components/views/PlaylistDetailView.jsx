@@ -13,6 +13,7 @@ export default function PlaylistDetailView({
 	const totalDuration = playlistTracks.reduce((acc, t) => acc + (t.durationSec ?? 0), 0);
 	const totalMin = Math.floor(totalDuration / 60);
 	const isPlaylistPlaying = isPlaying && playlistTracks.some(t => t.id === currentTrack?.id);
+	const canManagePlaylist = playlist.isOwner !== false;
 
 	const playAll = () => {
 		if (playlistTracks.length === 0) return;
@@ -76,22 +77,25 @@ export default function PlaylistDetailView({
 						</button>
 
 						{/* Добавить треки */}
-						<button
-							className="detail-action-btn"
-							onClick={() => onAddTracks(playlist)}
-							title="Добавить треки"
-						>
-							<PlusIcon size={18} />
-						</button>
+						{canManagePlaylist && (
+							<button
+								className="detail-action-btn"
+								onClick={() => onAddTracks(playlist)}
+								title="Добавить треки"
+							>
+								<PlusIcon size={18} />
+							</button>
+						)}
 
-						{/* Редактировать название/обложку */}
-						<button
-							className="detail-action-btn"
-							onClick={() => onEditPlaylist(playlist)}
-							title="Редактировать плейлист"
-						>
-							<EditIcon size={18} />
-						</button>
+						{canManagePlaylist && (
+							<button
+								className="detail-action-btn"
+								onClick={() => onEditPlaylist(playlist)}
+								title="Редактировать плейлист"
+							>
+								<EditIcon size={18} />
+							</button>
+						)}
 
 						<button className="detail-action-btn" title="Ещё">
 							<DotsIcon size={18} />
@@ -105,13 +109,15 @@ export default function PlaylistDetailView({
 				<div className="empty-playlist">
 					<p className="empty-playlist-title">Плейлист пуст</p>
 					<p className="empty-playlist-sub">Найдите треки и добавьте в свой плейлист</p>
-					<button
-						className="detail-play-btn"
-						style={{ marginTop: 24 }}
-						onClick={() => onAddTracks(playlist)}
-					>
-						<PlusIcon size={18} /> Добавить треки
-					</button>
+					{canManagePlaylist && (
+						<button
+							className="detail-play-btn"
+							style={{ marginTop: 24 }}
+							onClick={() => onAddTracks(playlist)}
+						>
+							<PlusIcon size={18} /> Добавить треки
+						</button>
+					)}
 				</div>
 			) : (
 				<>
@@ -134,25 +140,28 @@ export default function PlaylistDetailView({
 									isLiked={likedTracks.has(track.id)}
 									onToggleLike={onToggleLike}
 								/>
-								<button
-									className="remove-from-playlist"
-									onClick={() => onRemoveTrack(playlist.id, track.id)}
-									title="Удалить из плейлиста"
-								>
-									<TrashIcon size={14} />
-								</button>
+								{canManagePlaylist && (
+									<button
+										className="remove-from-playlist"
+										onClick={() => onRemoveTrack(playlist.id, track.id)}
+										title="Удалить из плейлиста"
+									>
+										<TrashIcon size={14} />
+									</button>
+								)}
 							</div>
 						))}
 					</div>
 
-					{/* Кнопка добавить ещё */}
-					<button
-						className="add-more-tracks-btn"
-						onClick={() => onAddTracks(playlist)}
-					>
-						<PlusIcon size={16} />
-						Добавить треки
-					</button>
+					{canManagePlaylist && (
+						<button
+							className="add-more-tracks-btn"
+							onClick={() => onAddTracks(playlist)}
+						>
+							<PlusIcon size={16} />
+							Добавить треки
+						</button>
+					)}
 				</>
 			)}
 

@@ -3,14 +3,27 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import Select, func, or_, select, text
+from sqlalchemy import Select, delete, func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from config import settings
 from database import Base, SessionLocal, engine, get_db
 from media import detect_audio_duration, sanitize_slug, upload_binary
 from models import Album, Artist, Genre, Track
-from schemas import AlbumResponse, ArtistResponse, GenreResponse, HomeResponse, SearchResponse, TrackResponse
+from schemas import (
+    AdminAlbumOption,
+    AdminArtistOption,
+    AdminCatalogOptionsResponse,
+    AdminOverviewResponse,
+    AdminTrackResponse,
+    AdminTrackUpdateRequest,
+    AlbumResponse,
+    ArtistResponse,
+    GenreResponse,
+    HomeResponse,
+    SearchResponse,
+    TrackResponse,
+)
 from seed import ensure_seed_data
 
 
@@ -56,6 +69,34 @@ def to_track_response(track: Track) -> TrackResponse:
         audioUrl=media_url(track.audio_path) or "",
         coverUrl=media_url(track.cover_path or track.album.cover_path),
         trackNumber=track.track_number,
+    )
+
+
+def to_admin_track_response(track: Track) -> AdminTrackResponse:
+    base = to_track_response(track)
+    return AdminTrackResponse(**base.model_dump(), year=track.album.year)
+
+
+def to_admin_artist_option(artist: Artist) -> AdminArtistOption:
+    return AdminArtistOption(
+        id=artist.id,
+        name=artist.name,
+        gradient=artist.gradient,
+        followersCount=artist.followers,
+        bio=artist.bio,
+        coverUrl=media_url(artist.cover_path),
+    )
+
+
+def to_admin_album_option(album: Album) -> AdminAlbumOption:
+    return AdminAlbumOption(
+        id=album.id,
+        title=album.title,
+        artistId=album.artist_id,
+        artistName=album.artist.name,
+        year=album.year,
+        gradient=album.gradient,
+        coverUrl=media_url(album.cover_path),
     )
 
 
@@ -107,6 +148,73 @@ def apply_track_filters(stmt: Select, genre: str | None, artist_id: int | None, 
 
 def sync_track_sequence(db: Session) -> None:
     db.execute(text("SELECT setval('tracks_id_seq', COALESCE((SELECT MAX(id) FROM tracks), 1))"))
+
+
+def get_or_create_genre(db: Session, genre_name: str, gradient: int) -> Genre:
+    genre = db.execute(select(Genre).where(Genre.name == genre_name)).scalar_one_or_none()
+    if genre is None:
+        genre = Genre(name=genre_name, gradient=gradient)
+        db.add(genre)
+        db.flush()
+    return genre
+
+
+def get_or_create_artist(
+    db: Session,
+    artist_name: str,
+    gradient: int,
+    followers_count: int | None = None,
+    artist_bio: str | None = None,
+) -> Artist:
+    artist = db.execute(select(Artist).where(Artist.name == artist_name)).scalar_one_or_none()
+    if artist is None:
+        artist = Artist(
+            name=artist_name,
+            followers=followers_count or 0,
+            gradient=gradient,
+            bio=artist_bio,
+            cover_path=None,
+        )
+        db.add(artist)
+        db.flush()
+    else:
+        artist.gradient = gradient
+        if followers_count is not None:
+            artist.followers = followers_count
+        if artist_bio:
+            artist.bio = artist_bio
+    return artist
+
+
+def get_or_create_album(db: Session, album_title: str, artist_id: int, year: int, gradient: int) -> Album:
+    album = db.execute(
+        select(Album)
+        .where(Album.title == album_title, Album.artist_id == artist_id)
+        .options(joinedload(Album.artist))
+    ).scalar_one_or_none()
+    if album is None:
+        album = Album(
+            title=album_title,
+            year=year,
+            gradient=gradient,
+            cover_path=None,
+            artist_id=artist_id,
+        )
+        db.add(album)
+        db.flush()
+    else:
+        album.year = year
+        album.gradient = gradient
+    return album
+
+
+def ensure_track_not_duplicate(db: Session, title: str, artist_id: int, exclude_track_id: int | None = None) -> None:
+    stmt = select(Track).where(func.lower(Track.title) == title.strip().lower(), Track.artist_id == artist_id)
+    if exclude_track_id is not None:
+        stmt = stmt.where(Track.id != exclude_track_id)
+    duplicate = db.execute(stmt).scalar_one_or_none()
+    if duplicate is not None:
+        raise HTTPException(status_code=409, detail="Track with this title already exists for the artist")
 
 
 @asynccontextmanager
@@ -272,6 +380,106 @@ def search_music(q: str = Query(min_length=1), limit: int = 8, db: Session = Dep
     )
 
 
+@app.get("/admin/overview", response_model=AdminOverviewResponse, dependencies=[Depends(require_admin_token)])
+def get_admin_overview(db: Session = Depends(get_db)):
+    recent_tracks = db.execute(
+        select(Track)
+        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .order_by(Track.id.desc())
+        .limit(6)
+    ).scalars().all()
+    return AdminOverviewResponse(
+        trackCount=db.scalar(select(func.count(Track.id))) or 0,
+        albumCount=db.scalar(select(func.count(Album.id))) or 0,
+        artistCount=db.scalar(select(func.count(Artist.id))) or 0,
+        genreCount=db.scalar(select(func.count(Genre.id))) or 0,
+        recentTracks=[to_admin_track_response(track) for track in recent_tracks],
+    )
+
+
+@app.get("/admin/options", response_model=AdminCatalogOptionsResponse, dependencies=[Depends(require_admin_token)])
+def get_admin_options(db: Session = Depends(get_db)):
+    genres = db.execute(select(Genre).order_by(Genre.name)).scalars().all()
+    artists = db.execute(select(Artist).order_by(Artist.name)).scalars().all()
+    albums = db.execute(select(Album).options(joinedload(Album.artist)).order_by(Album.title, Album.id)).scalars().all()
+    return AdminCatalogOptionsResponse(
+        genres=[GenreResponse(id=genre.id, name=genre.name, gradient=genre.gradient) for genre in genres],
+        artists=[to_admin_artist_option(artist) for artist in artists],
+        albums=[to_admin_album_option(album) for album in albums],
+    )
+
+
+@app.get("/admin/tracks", response_model=list[AdminTrackResponse], dependencies=[Depends(require_admin_token)])
+def list_admin_tracks(
+    limit: int = 100,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Track)
+        .join(Track.artist)
+        .join(Track.album)
+        .join(Track.genre)
+        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .order_by(Track.id.desc())
+    )
+    if q:
+        stmt = apply_track_filters(stmt, None, None, None, None, q)
+    tracks = db.execute(stmt.limit(limit)).scalars().all()
+    return [to_admin_track_response(track) for track in tracks]
+
+
+@app.patch("/admin/tracks/{track_id}", response_model=AdminTrackResponse, dependencies=[Depends(require_admin_token)])
+def update_admin_track(track_id: int, payload: AdminTrackUpdateRequest, db: Session = Depends(get_db)):
+    track = db.execute(
+        select(Track)
+        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .where(Track.id == track_id)
+    ).scalar_one_or_none()
+    if track is None:
+        raise HTTPException(status_code=404, detail="Track not found")
+
+    normalized_title = payload.title.strip()
+    normalized_artist_name = payload.artistName.strip()
+    normalized_album_title = payload.albumTitle.strip()
+    normalized_genre_name = payload.genreName.strip()
+
+    genre = get_or_create_genre(db, normalized_genre_name, payload.gradient)
+    artist = get_or_create_artist(db, normalized_artist_name, payload.gradient)
+    ensure_track_not_duplicate(db, normalized_title, artist.id, exclude_track_id=track_id)
+    album = get_or_create_album(db, normalized_album_title, artist.id, payload.year, payload.gradient)
+
+    if track.cover_path and album.cover_path is None:
+        album.cover_path = track.cover_path
+    if artist.cover_path is None:
+        artist.cover_path = track.cover_path or album.cover_path
+
+    track.title = normalized_title
+    track.gradient = payload.gradient
+    track.track_number = payload.trackNumber
+    track.artist_id = artist.id
+    track.album_id = album.id
+    track.genre_id = genre.id
+
+    db.commit()
+
+    updated_track = db.execute(
+        select(Track)
+        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .where(Track.id == track_id)
+    ).scalar_one()
+    return to_admin_track_response(updated_track)
+
+
+@app.delete("/admin/tracks/{track_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin_token)])
+def delete_admin_track(track_id: int, db: Session = Depends(get_db)):
+    track = db.get(Track, track_id)
+    if track is None:
+        raise HTTPException(status_code=404, detail="Track not found")
+    db.execute(delete(Track).where(Track.id == track_id))
+    db.commit()
+
+
 @app.post("/admin/upload-track", response_model=TrackResponse, status_code=status.HTTP_201_CREATED)
 async def upload_track(
     title: str = Form(...),
@@ -280,15 +488,17 @@ async def upload_track(
     genre_name: str = Form(...),
     year: int = Form(...),
     gradient: int = Form(0),
-    plays_count: int = Form(0),
     track_number: int = Form(1),
-    followers_count: int = Form(0),
-    artist_bio: str | None = Form(default=None),
     audio_file: UploadFile = File(...),
     cover_file: UploadFile | None = File(default=None),
     _admin: None = Depends(require_admin_token),
     db: Session = Depends(get_db),
 ):
+    normalized_title = title.strip()
+    normalized_artist_name = artist_name.strip()
+    normalized_album_title = album_title.strip()
+    normalized_genre_name = genre_name.strip()
+
     audio_bytes = await audio_file.read()
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Audio file is empty")
@@ -298,43 +508,12 @@ async def upload_track(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Unable to read audio metadata: {exc}") from exc
 
-    artist = db.execute(select(Artist).where(Artist.name == artist_name)).scalar_one_or_none()
-    if artist is None:
-        artist = Artist(
-            name=artist_name,
-            followers=followers_count,
-            gradient=gradient,
-            bio=artist_bio,
-            cover_path=None,
-        )
-        db.add(artist)
-        db.flush()
-    elif artist_bio and not artist.bio:
-        artist.bio = artist_bio
+    artist = get_or_create_artist(db, normalized_artist_name, gradient)
+    ensure_track_not_duplicate(db, normalized_title, artist.id)
+    genre = get_or_create_genre(db, normalized_genre_name, gradient)
+    album = get_or_create_album(db, normalized_album_title, artist.id, year, gradient)
 
-    genre = db.execute(select(Genre).where(Genre.name == genre_name)).scalar_one_or_none()
-    if genre is None:
-        genre = Genre(name=genre_name, gradient=gradient)
-        db.add(genre)
-        db.flush()
-
-    album = db.execute(
-        select(Album)
-        .where(Album.title == album_title, Album.artist_id == artist.id)
-        .options(joinedload(Album.artist))
-    ).scalar_one_or_none()
-    if album is None:
-        album = Album(
-            title=album_title,
-            year=year,
-            gradient=gradient,
-            cover_path=None,
-            artist_id=artist.id,
-        )
-        db.add(album)
-        db.flush()
-
-    track_slug = sanitize_slug(f"{artist_name}-{album_title}-{title}")
+    track_slug = sanitize_slug(f"{normalized_artist_name}-{normalized_album_title}-{normalized_title}")
     audio_extension = Path(audio_file.filename or "track.bin").suffix or ".bin"
     cover_extension = Path(cover_file.filename).suffix if cover_file and cover_file.filename else ".jpg"
 
@@ -360,9 +539,9 @@ async def upload_track(
             artist.cover_path = cover_key
 
     track = Track(
-        title=title,
+        title=normalized_title,
         duration_sec=duration_sec,
-        plays_count=plays_count,
+        plays_count=0,
         gradient=gradient,
         audio_path=audio_key,
         cover_path=cover_key,

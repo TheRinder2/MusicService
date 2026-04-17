@@ -47,11 +47,13 @@ class PlaylistTrackRef(BaseModel):
 
 class PlaylistResponse(BaseModel):
     id: int
+    userId: int
     name: str
     description: str | None = None
     gradient: int
     trackCount: int
     trackIds: list[int]
+    isOwner: bool
 
 
 class PlaylistCreateRequest(BaseModel):

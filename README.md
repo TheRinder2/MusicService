@@ -7,6 +7,7 @@ BeatQuest теперь работает как локально запускае
 ### Сервисы
 
 - `frontend` — готовый React/Vite интерфейс со страницами `Home`, `Search`, `Library`, `Profile`, detail-view и player.
+- `admin-panel` — отдельный React/Vite frontend для администрирования каталога: загрузка, обзор, поиск, редактирование и удаление треков.
 - `api-gateway` — Nginx reverse proxy, единая точка входа для браузера по путям `/api/...` и `/media/...`.
 - `music-service` — каталог артистов, альбомов, треков, жанров, home-feed, поиск и ссылки на медиа.
 - `user-service` — демо-аутентификация, профиль, лайки, история, подписки на артистов, пользовательские плейлисты и взаимодействия.
@@ -65,6 +66,10 @@ BeatQuest теперь работает как локально запускае
 - `GET /home`
 - `GET /search?q=...`
 - `POST /admin/upload-track`
+- `GET /admin/overview`
+- `GET /admin/tracks`
+- `PATCH /admin/tracks/{track_id}`
+- `DELETE /admin/tracks/{track_id}`
 
 ### User Service
 
@@ -114,6 +119,7 @@ docker compose up -d --build
 
 3. Откройте:
    - приложение: `http://localhost`
+   - админ-панель: `http://localhost/admin/`
    - Swagger music-service: `http://localhost/api/docs/music`
    - Swagger user-service: `http://localhost/api/docs/users`
    - Swagger recommendation-service: `http://localhost/api/docs/recommendations`
@@ -132,6 +138,8 @@ python scripts/seed_data.py
 ```
 
 ## Загрузка настоящей музыки
+
+Теперь это можно делать не только через raw API, но и через отдельную админ-панель `http://localhost/admin/`.
 
 `music-service` поддерживает admin upload API для загрузки реальных аудиофайлов и обложек сразу в MinIO и PostgreSQL.
 
@@ -212,6 +220,8 @@ Windows-обёртки тоже сохранены:
 - API gateway реализован на Nginx как reverse proxy без отдельной бизнес-логики.
 - Демо-данные автоматически создаются сервисами при пустой БД, чтобы проект можно было показать сразу после запуска.
 - Фронтенд сохранил существующую локальную навигацию и структуру UI; менялись в основном источники данных и player/audio layer.
+- Админ-панель вынесена в отдельный frontend-сервис, но использует существующие backend-сервисы вместо отдельного `admin-service`, чтобы не плодить лишнюю серверную прослойку без реальной бизнес-необходимости.
+- Изменение плейлистов защищено на backend: редактировать и менять состав можно только у плейлистов, принадлежащих текущему пользователю.
 
 ## Что можно улучшить в будущем
 

@@ -42,12 +42,23 @@ def to_playlist(playlist: Playlist) -> PlaylistResponse:
     ordered_tracks = sorted(playlist.tracks, key=lambda item: item.position)
     return PlaylistResponse(
         id=playlist.id,
+        userId=playlist.user_id,
         name=playlist.name,
         description=playlist.description,
         gradient=playlist.gradient,
         trackCount=len(ordered_tracks),
         trackIds=[item.track_id for item in ordered_tracks],
+        isOwner=True,
     )
+
+
+def get_owned_playlist_or_error(playlist_id: int, current_user: User, db: Session) -> Playlist:
+    playlist = db.execute(select(Playlist).options(selectinload(Playlist.tracks)).where(Playlist.id == playlist_id)).scalar_one_or_none()
+    if playlist is None:
+        raise HTTPException(status_code=404, detail="Playlist not found")
+    if playlist.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can edit only your own playlists")
+    return playlist
 
 
 @asynccontextmanager
@@ -204,7 +215,16 @@ def create_playlist(payload: PlaylistCreateRequest, current_user: User = Depends
     db.add(playlist)
     db.commit()
     db.refresh(playlist)
-    return PlaylistResponse(id=playlist.id, name=playlist.name, description=playlist.description, gradient=playlist.gradient, trackCount=0, trackIds=[])
+    return PlaylistResponse(
+        id=playlist.id,
+        userId=playlist.user_id,
+        name=playlist.name,
+        description=playlist.description,
+        gradient=playlist.gradient,
+        trackCount=0,
+        trackIds=[],
+        isOwner=True,
+    )
 
 
 @app.patch("/me/playlists/{playlist_id}", response_model=PlaylistResponse)
@@ -214,11 +234,7 @@ def update_playlist(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    playlist = db.execute(
-        select(Playlist).options(selectinload(Playlist.tracks)).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
-    ).scalar_one_or_none()
-    if playlist is None:
-        raise HTTPException(status_code=404, detail="Playlist not found")
+    playlist = get_owned_playlist_or_error(playlist_id, current_user, db)
     for field_name, value in {
         "name": payload.name,
         "description": payload.description,
@@ -233,43 +249,29 @@ def update_playlist(
 
 @app.delete("/me/playlists/{playlist_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_playlist(playlist_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    playlist = db.execute(select(Playlist).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)).scalar_one_or_none()
-    if playlist is None:
-        raise HTTPException(status_code=404, detail="Playlist not found")
+    playlist = get_owned_playlist_or_error(playlist_id, current_user, db)
     db.delete(playlist)
     db.commit()
 
 
 @app.post("/me/playlists/{playlist_id}/tracks/{track_id}", response_model=PlaylistResponse)
 def add_track_to_playlist(playlist_id: int, track_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    playlist = db.execute(
-        select(Playlist).options(selectinload(Playlist.tracks)).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
-    ).scalar_one_or_none()
-    if playlist is None:
-        raise HTTPException(status_code=404, detail="Playlist not found")
+    playlist = get_owned_playlist_or_error(playlist_id, current_user, db)
     existing = next((item for item in playlist.tracks if item.track_id == track_id), None)
     if existing is None:
         position = (max((item.position for item in playlist.tracks), default=0) + 1)
         db.add(PlaylistTrack(playlist_id=playlist.id, track_id=track_id, position=position))
         db.commit()
-        playlist = db.execute(
-            select(Playlist).options(selectinload(Playlist.tracks)).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
-        ).scalar_one()
+        playlist = get_owned_playlist_or_error(playlist_id, current_user, db)
     return to_playlist(playlist)
 
 
 @app.delete("/me/playlists/{playlist_id}/tracks/{track_id}", response_model=PlaylistResponse)
 def remove_track_from_playlist(playlist_id: int, track_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    playlist = db.execute(
-        select(Playlist).options(selectinload(Playlist.tracks)).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
-    ).scalar_one_or_none()
-    if playlist is None:
-        raise HTTPException(status_code=404, detail="Playlist not found")
+    playlist = get_owned_playlist_or_error(playlist_id, current_user, db)
     db.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == playlist_id, PlaylistTrack.track_id == track_id))
     db.commit()
-    playlist = db.execute(
-        select(Playlist).options(selectinload(Playlist.tracks)).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
-    ).scalar_one()
+    playlist = get_owned_playlist_or_error(playlist_id, current_user, db)
     return to_playlist(playlist)
 
 

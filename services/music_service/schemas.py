@@ -45,6 +45,53 @@ class TrackResponse(BaseModel):
     trackNumber: int
 
 
+class AdminTrackResponse(TrackResponse):
+    year: int
+
+
+class AdminArtistOption(BaseModel):
+    id: int
+    name: str
+    gradient: int
+    followersCount: int
+    bio: str | None = None
+    coverUrl: str | None = None
+
+
+class AdminAlbumOption(BaseModel):
+    id: int
+    title: str
+    artistId: int
+    artistName: str
+    year: int
+    gradient: int
+    coverUrl: str | None = None
+
+
+class AdminCatalogOptionsResponse(BaseModel):
+    genres: list[GenreResponse]
+    artists: list[AdminArtistOption]
+    albums: list[AdminAlbumOption]
+
+
+class AdminOverviewResponse(BaseModel):
+    trackCount: int
+    albumCount: int
+    artistCount: int
+    genreCount: int
+    recentTracks: list[AdminTrackResponse]
+
+
+class AdminTrackUpdateRequest(BaseModel):
+    title: str
+    artistName: str
+    albumTitle: str
+    genreName: str
+    year: int
+    gradient: int
+    trackNumber: int
+
+
 class HomeResponse(BaseModel):
     topTracks: list[TrackResponse]
     featuredAlbums: list[AlbumResponse]

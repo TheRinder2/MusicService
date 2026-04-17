@@ -1,0 +1,508 @@
+:root {
+  color-scheme: dark;
+  --bg: #171314;
+  --bg-elev: rgba(36, 29, 31, 0.88);
+  --bg-soft: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #fff5ec;
+  --muted: #d6beb1;
+  --accent: #ff8f5a;
+  --accent-2: #ffd166;
+  --danger: #ff6b6b;
+  --success: #1dd1a1;
+  --shadow: 0 22px 60px rgba(0, 0, 0, 0.28);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Aptos, 'Trebuchet MS', 'Segoe UI', sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(circle at top left, rgba(255, 143, 90, 0.22), transparent 28%),
+    radial-gradient(circle at top right, rgba(84, 160, 255, 0.15), transparent 24%),
+    linear-gradient(180deg, #1b1516, #100d0d 46%, #161111);
+  min-height: 100vh;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+.admin-shell,
+.login-shell {
+  min-height: 100vh;
+}
+
+.admin-shell {
+  padding: 28px;
+}
+
+.login-shell {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.login-card,
+.panel,
+.stat-card,
+.modal-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+}
+
+.login-card {
+  width: min(560px, 100%);
+  padding: 36px;
+  border-radius: 28px;
+}
+
+.hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 28px 30px;
+  border-radius: 30px;
+  margin-bottom: 24px;
+  background:
+    linear-gradient(135deg, rgba(255, 143, 90, 0.18), rgba(255, 209, 102, 0.12)),
+    rgba(27, 21, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hero h1,
+.login-card h1,
+.panel h2 {
+  font-family: Bahnschrift, Aptos, 'Trebuchet MS', sans-serif;
+  margin: 0;
+  letter-spacing: -0.03em;
+}
+
+.hero h1,
+.login-card h1 {
+  font-size: clamp(2rem, 4vw, 3.5rem);
+  max-width: 840px;
+}
+
+.hero p,
+.login-card p,
+.muted-copy,
+.track-copy p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.eyebrow,
+.panel-kicker,
+.panel-badge,
+.track-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.eyebrow,
+.panel-kicker {
+  color: #ffcfb0;
+  margin-bottom: 12px;
+}
+
+.panel-badge,
+.track-chip {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 8px 12px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.stat-card {
+  position: relative;
+  padding: 24px;
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.stat-accent {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 5px;
+}
+
+.stat-label {
+  display: block;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.stat-value {
+  font-family: Bahnschrift, Aptos, 'Trebuchet MS', sans-serif;
+  font-size: clamp(2rem, 3vw, 2.6rem);
+}
+
+.content-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) 0.85fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.panel {
+  border-radius: 28px;
+  padding: 24px;
+}
+
+.upload-panel {
+  grid-row: span 2;
+}
+
+.catalog-panel {
+  grid-column: 1 / -1;
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.panel-heading.compact h2 {
+  font-size: 1.6rem;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-label {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.field-hint {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.text-input,
+.text-area,
+.file-input,
+.search-input {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  padding: 14px 16px;
+  outline: none;
+  transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
+}
+
+.text-input:focus,
+.text-area:focus,
+.search-input:focus {
+  border-color: rgba(255, 143, 90, 0.55);
+  background: rgba(255, 255, 255, 0.06);
+  transform: translateY(-1px);
+}
+
+.text-area {
+  resize: vertical;
+}
+
+.search-input {
+  max-width: 360px;
+}
+
+.primary-btn,
+.ghost-btn,
+.danger-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 16px;
+  padding: 14px 18px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.18s ease, opacity 0.18s ease, background 0.18s ease;
+}
+
+.primary-btn:hover,
+.ghost-btn:hover,
+.danger-btn:hover {
+  transform: translateY(-1px);
+}
+
+.primary-btn {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #25120e;
+}
+
+.ghost-btn {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.danger-btn {
+  background: rgba(255, 107, 107, 0.12);
+  color: #ffb8b8;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.banner {
+  padding: 14px 18px;
+  border-radius: 16px;
+  margin-bottom: 16px;
+}
+
+.banner.error,
+.inline-error {
+  background: rgba(255, 107, 107, 0.12);
+  color: #ffc8c8;
+}
+
+.banner.success {
+  background: rgba(29, 209, 161, 0.14);
+  color: #bff5e4;
+}
+
+.recent-list,
+.catalog-list {
+  display: grid;
+  gap: 14px;
+}
+
+.selection-summary {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.helper-card {
+  min-height: 150px;
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.helper-label {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.76rem;
+}
+
+.helper-card strong {
+  font-size: 1.02rem;
+}
+
+.helper-card span,
+.helper-card p {
+  color: var(--muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.recent-item,
+.track-card {
+  width: 100%;
+  display: grid;
+  gap: 14px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.recent-item {
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  padding: 12px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.recent-item img,
+.track-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 18px;
+}
+
+.recent-item img {
+  width: 64px;
+  height: 64px;
+}
+
+.recent-item .track-cover {
+  width: 64px;
+  height: 64px;
+}
+
+.recent-item span,
+.recent-item strong {
+  display: block;
+}
+
+.recent-item span {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.track-card {
+  grid-template-columns: 92px 1fr auto;
+  padding: 14px;
+  align-items: center;
+}
+
+.track-cover-wrap {
+  width: 92px;
+  height: 92px;
+}
+
+.track-cover.fallback {
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 143, 90, 0.3), rgba(84, 160, 255, 0.2));
+  font-family: Bahnschrift, Aptos, 'Trebuchet MS', sans-serif;
+  font-size: 2rem;
+}
+
+.track-heading,
+.track-meta,
+.track-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.track-heading {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.track-heading h3 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.track-meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.track-actions {
+  justify-content: flex-end;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 6, 6, 0.72);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: min(900px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  border-radius: 28px;
+  padding: 24px;
+}
+
+.link-btn {
+  text-decoration: none;
+}
+
+@media (max-width: 1080px) {
+  .stats-grid,
+  .content-grid,
+  .form-grid,
+  .selection-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .catalog-panel {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-shell {
+    padding: 16px;
+  }
+
+  .hero,
+  .panel,
+  .login-card,
+  .modal-card {
+    padding: 20px;
+    border-radius: 22px;
+  }
+
+  .hero {
+    flex-direction: column;
+  }
+
+  .track-card {
+    grid-template-columns: 72px 1fr;
+  }
+
+  .track-actions {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+
+  .track-actions button {
+    flex: 1;
+  }
+
+  .search-input {
+    max-width: none;
+  }
+}
