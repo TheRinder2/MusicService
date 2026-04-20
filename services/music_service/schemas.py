@@ -1,10 +1,14 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 
 class GenreResponse(BaseModel):
     id: int
     name: str
     gradient: int
+
+
+class AdminGenreOption(GenreResponse):
+    trackCount: int
 
 
 class ArtistResponse(BaseModel):
@@ -54,6 +58,8 @@ class AdminArtistOption(BaseModel):
     name: str
     gradient: int
     followersCount: int
+    albumCount: int
+    trackCount: int
     bio: str | None = None
     coverUrl: str | None = None
 
@@ -65,11 +71,12 @@ class AdminAlbumOption(BaseModel):
     artistName: str
     year: int
     gradient: int
+    trackCount: int
     coverUrl: str | None = None
 
 
 class AdminCatalogOptionsResponse(BaseModel):
-    genres: list[GenreResponse]
+    genres: list[AdminGenreOption]
     artists: list[AdminArtistOption]
     albums: list[AdminAlbumOption]
 
@@ -87,9 +94,75 @@ class AdminTrackUpdateRequest(BaseModel):
     artistName: str
     albumTitle: str
     genreName: str
-    year: int
-    gradient: int
-    trackNumber: int
+    year: int = Field(ge=1900, le=2100)
+    gradient: int = Field(ge=0, le=11)
+    trackNumber: int = Field(ge=1, le=999)
+
+    @field_validator("title", "artistName", "albumTitle", "genreName")
+    @classmethod
+    def validate_text_fields(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Field cannot be empty")
+        return normalized
+
+
+class AdminTrackListResponse(BaseModel):
+    items: list[AdminTrackResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminGenreUpdateRequest(BaseModel):
+    name: str
+    gradient: int = Field(ge=0, le=11)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Name cannot be empty")
+        return normalized
+
+
+class AdminArtistUpdateRequest(BaseModel):
+    name: str
+    gradient: int = Field(ge=0, le=11)
+    followersCount: int = Field(ge=0, le=1_000_000_000)
+    bio: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Name cannot be empty")
+        return normalized
+
+    @field_validator("bio")
+    @classmethod
+    def normalize_bio(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class AdminAlbumUpdateRequest(BaseModel):
+    title: str
+    artistId: int = Field(gt=0)
+    year: int = Field(ge=1900, le=2100)
+    gradient: int = Field(ge=0, le=11)
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Title cannot be empty")
+        return normalized
 
 
 class HomeResponse(BaseModel):

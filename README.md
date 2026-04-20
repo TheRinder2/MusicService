@@ -1,59 +1,168 @@
 # BeatQuest
 
-BeatQuest теперь работает как локально запускаемая микросервисная система для дипломного проекта: React + Vite фронтенд подключён к реальному REST API через `api-gateway`, данные хранятся в PostgreSQL, а аудио и обложки отдаются из MinIO через S3-compatible storage.
+BeatQuest — музыкальный дипломный проект в формате микросервисного приложения. Пользовательский интерфейс работает на `React + Vite`, backend разбит на отдельные сервисы, данные хранятся в `PostgreSQL`, а аудио и обложки отдаются из `MinIO` через `Nginx API Gateway`.
+
+В проекте есть два фронтенда:
+
+- `frontend` — пользовательское приложение с каталогом, поиском, библиотекой, профилем и плеером
+- `admin-panel` — отдельная административная панель для управления каталогом
+
+## Что уже умеет проект
+
+### Пользовательское приложение
+
+- смотреть домашнюю страницу с популярными треками, новыми альбомами, жанрами и артистами
+- искать треки, альбомы и артистов
+- воспроизводить реальные аудиофайлы
+- ставить лайки, вести историю прослушивания и подписываться на артистов
+- создавать и редактировать свои плейлисты
+- получать рекомендации на основе лайков, истории, подписок и популярности
+
+### Админ-панель
+
+- загружать реальные аудиофайлы и обложки в каталог
+- редактировать и удалять треки
+- фильтровать каталог по поиску, артисту, альбому, жанру и году
+- листать каталог постранично
+- слушать превью прямо в админке
+- редактировать справочники артистов, альбомов и жанров
+- удалять пустые сущности, если после изменений они больше не используются
 
 ## Архитектура
 
 ### Сервисы
 
-- `frontend` — готовый React/Vite интерфейс со страницами `Home`, `Search`, `Library`, `Profile`, detail-view и player.
-- `admin-panel` — отдельный React/Vite frontend для администрирования каталога: загрузка, обзор, поиск, редактирование и удаление треков.
-- `api-gateway` — Nginx reverse proxy, единая точка входа для браузера по путям `/api/...` и `/media/...`.
-- `music-service` — каталог артистов, альбомов, треков, жанров, home-feed, поиск и ссылки на медиа.
-- `user-service` — демо-аутентификация, профиль, лайки, история, подписки на артистов, пользовательские плейлисты и взаимодействия.
-- `recommendation-service` — объяснимые рекомендации на основе лайков, истории, подписок, плейлистов и популярности.
-- `db` — PostgreSQL с двумя отдельными базами: `beatquest_music` и `beatquest_users`.
-- `minio` — S3-compatible object storage для аудиофайлов и обложек.
+- `frontend` — пользовательский React/Vite frontend
+- `admin-panel` — административный React/Vite frontend
+- `api-gateway` — `Nginx`, единая точка входа по путям `/api/*`, `/media/*`, `/admin/*`
+- `music-service` — каталог музыки и административное управление контентом
+- `user-service` — пользователи, лайки, история, подписки, плейлисты, взаимодействия
+- `recommendation-service` — объяснимые рекомендации по пользовательским сигналам
+- `db` — `PostgreSQL` c двумя базами: `beatquest_music` и `beatquest_users`
+- `minio` — S3-compatible storage для аудио и изображений
+- `minio-init` — инициализация bucket и публичного доступа к медиа
 
-### Почему архитектура является микросервисной
+### Почему это микросервисная схема
 
-- У каждого сервиса своя чёткая зона ответственности и свой контейнер.
-- `music-service` и `user-service` владеют разными базами данных, а не общей схемой.
-- Фронтенд общается только с `api-gateway`, а межсервисное взаимодействие идёт по HTTP внутри Docker-сети.
-- `recommendation-service` не читает чужие таблицы напрямую, а получает сигналы через API.
-- Хранение бинарных объектов вынесено в отдельный инфраструктурный компонент `MinIO`, а не в БД или фронтенд.
+- у каждого сервиса отдельная зона ответственности и отдельный контейнер
+- `music-service` и `user-service` используют разные базы данных
+- фронтенды работают только через `api-gateway`
+- `recommendation-service` получает сигналы по HTTP, а не читает чужую БД напрямую
+- медиа вынесены в отдельное хранилище, а не лежат в файловой системе фронтенда или в таблицах БД
 
-## Что нужно фронтенду и как это закрыто
+## Структура репозитория
 
-### Экран `Home`
+```text
+.
+├─ admin-panel/                 # административный frontend
+├─ frontend/                    # пользовательский frontend
+├─ nginx/                       # gateway-конфиги
+├─ scripts/                     # сиды и вспомогательные скрипты
+├─ services/
+│  ├─ music_service/            # каталог музыки + admin API
+│  ├─ user_service/             # пользователи и библиотека
+│  └─ recommendation_service/   # рекомендации
+├─ test_data/                   # тестовые медиафайлы
+├─ docker-compose.yml
+└─ README.md
+```
 
-- `GET /api/music/home` — популярные треки, новые альбомы, жанры, популярные артисты.
-- `GET /api/users/me/history` — история прослушивания для блока recent/quick access.
-- `GET /api/recommendations/{user_id}` — персонализированные треки для первой подборки.
+## Технологии
 
-### Экран `Search`
+- Backend: `FastAPI`, `SQLAlchemy 2.0`, `Pydantic`, `Alembic`
+- Frontend: `React 18`, `Vite`, `JavaScript/JSX`
+- Data: `PostgreSQL`
+- Media storage: `MinIO`
+- Infrastructure: `Docker Compose`, `Nginx`
 
-- `GET /api/music/search?q=...` — поиск по трекам, альбомам и артистам.
-- `GET /api/music/genres` — обзор жанров.
-- Пользовательские плейлисты подмешиваются из `GET /api/users/me/playlists`.
+## Локальный запуск
 
-### Экран `Library`
+### 1. Подготовка
 
-- `GET /api/users/me/playlists`
-- `GET /api/users/me/likes`
-- `GET /api/music/albums`
-- `GET /api/music/artists`
-- `GET /api/music/tracks`
+- убедитесь, что установлен и запущен Docker Desktop
+- при необходимости скопируйте `.env.example` в `.env`
 
-### `Player`
+### 2. Запуск проекта
 
-- Реальные `audioUrl` приходят из `music-service`.
-- Аудио отдается через gateway по `/media/audio/...`.
-- История прослушивания фиксируется через `POST /api/users/me/history`.
+```bash
+docker compose up -d --build
+```
 
-## Реализованные API
+### 3. Что открыть после запуска
+
+- пользовательский frontend: `http://localhost`
+- админ-панель: `http://localhost/admin/`
+- Swagger `music-service`: `http://localhost/api/docs/music`
+- Swagger `user-service`: `http://localhost/api/docs/users`
+- Swagger `recommendation-service`: `http://localhost/api/docs/recommendations`
+- MinIO Console: `http://localhost:9001`
+
+## Переменные окружения
+
+Основные переменные уже есть в `.env.example`.
+
+```env
+POSTGRES_USER=beatquest
+POSTGRES_PASSWORD=beatquest_password
+
+MUSIC_DATABASE_URL=postgresql://beatquest:beatquest_password@db:5432/beatquest_music
+USER_DATABASE_URL=postgresql://beatquest:beatquest_password@db:5432/beatquest_users
+
+MUSIC_SERVICE_PORT=8001
+USER_SERVICE_PORT=8002
+RECOMMENDATION_SERVICE_PORT=8000
+
+MUSIC_SERVICE_HOST=music-service:8001
+USER_SERVICE_HOST=user-service:8002
+
+MINIO_ROOT_USER=beatquest
+MINIO_ROOT_PASSWORD=beatquestsecret
+MINIO_BUCKET=beatquest-media
+MINIO_ENDPOINT=http://minio:9000
+MINIO_PUBLIC_BASE_URL=/media
+
+JWT_SECRET=beatquest-dev-secret
+DEMO_EMAIL=demo@beatquest.local
+DEMO_PASSWORD=demo12345
+MUSIC_ADMIN_TOKEN=beatquest-admin
+
+VITE_API_URL=/api
+```
+
+## Демо-доступ
+
+### Пользователь
+
+- email: `demo@beatquest.local`
+- пароль: `demo12345`
+
+Пользовательский frontend использует демо-аккаунт для локальной демонстрации.
+
+### Админ-панель
+
+- URL: `http://localhost/admin/`
+- заголовок для raw API: `X-Admin-Token`
+- значение по умолчанию: `beatquest-admin`
+- настраивается через `MUSIC_ADMIN_TOKEN`
+
+## Работа с демо-данными
+
+### Повторная генерация данных
+
+```bash
+python scripts/seed_data.py
+```
+
+Также доступны Windows-обёртки:
+
+- `scripts/seed_data.ps1`
+- `scripts/seed_data.bat`
+
+## API по сервисам
 
 ### Music Service
+
+Публичные endpoint'ы:
 
 - `GET /health`
 - `GET /genres`
@@ -65,11 +174,21 @@ BeatQuest теперь работает как локально запускае
 - `GET /tracks/{track_id}`
 - `GET /home`
 - `GET /search?q=...`
-- `POST /admin/upload-track`
+
+Административные endpoint'ы:
+
 - `GET /admin/overview`
+- `GET /admin/options`
 - `GET /admin/tracks`
 - `PATCH /admin/tracks/{track_id}`
 - `DELETE /admin/tracks/{track_id}`
+- `PATCH /admin/artists/{artist_id}`
+- `DELETE /admin/artists/{artist_id}`
+- `PATCH /admin/albums/{album_id}`
+- `DELETE /admin/albums/{album_id}`
+- `PATCH /admin/genres/{genre_id}`
+- `DELETE /admin/genres/{genre_id}`
+- `POST /admin/upload-track`
 
 ### User Service
 
@@ -100,63 +219,17 @@ BeatQuest теперь работает как локально запускае
 - `GET /health`
 - `GET /recommendations/{user_id}`
 
-## Технологии
-
-- Backend: `FastAPI`, `SQLAlchemy 2.0`, `Alembic`
-- Frontend: `React`, `Vite`, `JavaScript/JSX`
-- Database: `PostgreSQL`
-- Object Storage: `MinIO`
-- Infrastructure: `Docker`, `Docker Compose`, `Nginx`
-
-## Локальный запуск
-
-1. Убедитесь, что Docker Desktop запущен.
-2. Из корня проекта выполните:
-
-```bash
-docker compose up -d --build
-```
-
-3. Откройте:
-   - приложение: `http://localhost`
-   - админ-панель: `http://localhost/admin/`
-   - Swagger music-service: `http://localhost/api/docs/music`
-   - Swagger user-service: `http://localhost/api/docs/users`
-   - Swagger recommendation-service: `http://localhost/api/docs/recommendations`
-   - MinIO console: `http://localhost:9001`
-
-### Демо-данные
-
-- фронтенд автоматически логинится в демо-пользователя
-- логин: `demo@beatquest.local`
-- пароль: `demo12345`
-
-### Повторная инициализация демо-данных
-
-```bash
-python scripts/seed_data.py
-```
-
-## Загрузка настоящей музыки
-
-Теперь это можно делать не только через raw API, но и через отдельную админ-панель `http://localhost/admin/`.
-
-`music-service` поддерживает admin upload API для загрузки реальных аудиофайлов и обложек сразу в MinIO и PostgreSQL.
-
-### Защита
-
-- Заголовок: `X-Admin-Token`
-- Значение по умолчанию: `beatquest-admin`
-- Настраивается через `MUSIC_ADMIN_TOKEN` в [.env](</c:/Users/Some/Desktop/Diplom Project/.env>)
+## Как работает админская загрузка музыки
 
 ### Endpoint
 
 ```http
 POST /api/music/admin/upload-track
 Content-Type: multipart/form-data
+X-Admin-Token: beatquest-admin
 ```
 
-### Поля формы
+### Поддерживаемые поля формы
 
 - `title`
 - `artist_name`
@@ -164,14 +237,20 @@ Content-Type: multipart/form-data
 - `genre_name`
 - `year`
 - `gradient`
-- `plays_count`
 - `track_number`
-- `followers_count`
-- `artist_bio` опционально
-- `audio_file` обязательно
-- `cover_file` опционально
+- `audio_file` — обязательно
+- `cover_file` — опционально
 
-### Пример для Windows
+### Что делает backend
+
+- валидирует обязательные поля и диапазоны чисел
+- читает длительность аудио из файла
+- загружает аудио и обложку в `MinIO`
+- создаёт жанр, артиста и альбом при необходимости
+- создаёт запись трека в каталоге
+- возвращает трек в формате, который понимает frontend
+
+### Пример запроса для Windows
 
 ```powershell
 curl.exe -X POST "http://localhost/api/music/admin/upload-track" `
@@ -182,52 +261,83 @@ curl.exe -X POST "http://localhost/api/music/admin/upload-track" `
   -F "genre_name=Electronic" `
   -F "year=2026" `
   -F "gradient=4" `
-  -F "plays_count=0" `
   -F "track_number=1" `
-  -F "followers_count=0" `
-  -F "artist_bio=Independent demo artist" `
   -F "audio_file=@C:\path\to\track.mp3" `
   -F "cover_file=@C:\path\to\cover.jpg"
 ```
 
-### Что делает endpoint
+## Как данные используются на фронтенде
 
-- загружает аудиофайл и обложку в MinIO
-- определяет длительность аудио
-- создаёт жанр, артиста и альбом при необходимости
-- создаёт запись трека в `music-service`
-- сразу возвращает объект трека в том же формате, который понимает фронтенд
+### Home
 
-Windows-обёртки тоже сохранены:
+- `GET /api/music/home`
+- `GET /api/users/me/history`
+- `GET /api/recommendations/{user_id}`
 
-- `scripts/seed_data.ps1`
-- `scripts/seed_data.bat`
+### Search
 
-## Что уже проверено
+- `GET /api/music/search?q=...`
+- `GET /api/music/genres`
+- `GET /api/users/me/playlists`
 
-- `python -m compileall services/music_service services/user_service services/recommendation_service`
-- `npm.cmd run build` в `frontend`
-- `docker compose up -d`
-- `GET http://localhost`
-- `GET http://localhost/api/music/home`
-- `POST http://localhost/api/users/auth/login`
-- `GET http://localhost/media/audio/neon-genesis.wav`
-- `python scripts/seed_data.py`
+### Library
+
+- `GET /api/users/me/playlists`
+- `GET /api/users/me/likes`
+- `GET /api/music/albums`
+- `GET /api/music/artists`
+- `GET /api/music/tracks`
+
+### Player
+
+- аудио приходит из `music-service` в поле `audioUrl`
+- медиа отдаются через gateway по `/media/...`
+- история прослушивания отправляется через `POST /api/users/me/history`
+
+## Рекомендации
+
+`recommendation-service` использует простую объяснимую эвристику:
+
+- повышает вес жанров из лайков и истории
+- учитывает любимых и подписанных артистов
+- усиливает связь с альбомами из лайков
+- добавляет популярность треков как дополнительный сигнал
+- исключает уже прослушанные и лайкнутые треки
+
+Это специально сделано как дипломный MVP: логику легко показать, объяснить и доработать.
+
+## Что важно в текущей админке
+
+- список треков теперь поддерживает фильтрацию и пагинацию
+- обычное редактирование трека больше не переписывает молча метаданные существующих артистов, альбомов и жанров
+- backend удаляет осиротевшие альбомы, артистов и жанры, если после удаления или переноса трека они стали пустыми
+- для справочников добавлены отдельные операции редактирования
+- удаление артиста, альбома или жанра разрешено только если сущность больше нигде не используется
+
+## Проверка проекта
+
+Команды, которые имеет смысл прогонять локально:
+
+```bash
+python -m compileall services/music_service services/user_service services/recommendation_service
+npm.cmd run build --prefix frontend
+npm.cmd run build --prefix admin-panel
+docker compose up -d --build
+```
 
 ## Архитектурные компромиссы
 
-- Для MVP рекомендации строятся по простым эвристикам, а не ML-модели: это легче объяснить на защите и проще сопровождать.
-- API gateway реализован на Nginx как reverse proxy без отдельной бизнес-логики.
-- Демо-данные автоматически создаются сервисами при пустой БД, чтобы проект можно было показать сразу после запуска.
-- Фронтенд сохранил существующую локальную навигацию и структуру UI; менялись в основном источники данных и player/audio layer.
-- Админ-панель вынесена в отдельный frontend-сервис, но использует существующие backend-сервисы вместо отдельного `admin-service`, чтобы не плодить лишнюю серверную прослойку без реальной бизнес-необходимости.
-- Изменение плейлистов защищено на backend: редактировать и менять состав можно только у плейлистов, принадлежащих текущему пользователю.
+- рекомендации сделаны эвристическими, а не ML-based
+- gateway реализован на `Nginx` без отдельного API orchestration слоя
+- админ-панель вынесена в отдельный frontend, но не в отдельный backend-сервис
+- демонстрационные данные автоматически поднимаются сервисами при пустой базе
+- auth в пользовательской части пока упрощён и подходит для локального дипломного стенда
 
-## Что можно улучшить в будущем
+## Что можно развивать дальше
 
-- добавить отдельные роутеры/сервисные слои внутри сервисов и полноценные unit/integration tests
-- вынести auth в отдельный auth-service при дальнейшей декомпозиции
-- добавить refresh tokens и logout
-- добавить загрузку пользовательских обложек и треков через административный API
-- расширить recommendation-service до гибридной модели с offline feature generation
+- добавить unit и integration tests для сервисов
+- вынести auth в отдельный сервис при дальнейшем дроблении системы
+- добавить refresh token и полноценный logout flow
+- расширить admin API до batch-операций по нескольким трекам сразу
 - добавить observability: structured logs, metrics, tracing
+- сделать отдельный аудит действий админа

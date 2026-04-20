@@ -40,7 +40,7 @@ wheels/
 .DS_Store
 Thumbs.db
 
-# Node (если будет frontend на Node)
+# Node
 node_modules/
 npm-debug.log*
 yarn-debug.log*

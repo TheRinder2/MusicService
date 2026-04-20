@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 const API_URL = (import.meta.env.VITE_ADMIN_API_URL || '/api/music').replace(/\/$/, '');
 const STORAGE_KEY = 'beatquest-admin-token';
+const TRACKS_PAGE_SIZE = 24;
 
 const emptyUploadForm = {
   title: '',
@@ -34,12 +35,168 @@ function matchByName(items, key, value) {
   return items.find((item) => normalize(item[key]) === normalized) ?? null;
 }
 
+function buildTrackPayload(track) {
+  return {
+    title: track.title,
+    artistName: track.artist,
+    albumTitle: track.album,
+    genreName: track.genre,
+    year: track.year,
+    gradient: track.gradient,
+    trackNumber: track.trackNumber,
+  };
+}
+
+function buildTrackQuery(filters, page) {
+  const params = new URLSearchParams({
+    limit: String(TRACKS_PAGE_SIZE),
+    offset: String(page * TRACKS_PAGE_SIZE),
+  });
+
+  if (filters.search.trim()) params.set('q', filters.search.trim());
+  if (filters.artistId) params.set('artist_id', filters.artistId);
+  if (filters.albumId) params.set('album_id', filters.albumId);
+  if (filters.genre) params.set('genre', filters.genre);
+  if (filters.year) params.set('year', filters.year);
+
+  return params.toString();
+}
+
+async function apiRequest(path, token, options = {}) {
+  const isForm = options.body instanceof FormData;
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
+      'X-Admin-Token': token,
+      ...(options.headers || {}),
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(readErrorMessage(await response.text()) || `Request failed: ${response.status}`);
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  return response.json();
+}
+
 function StatCard({ label, value, accent }) {
   return (
     <div className="stat-card">
       <span className="stat-accent" style={{ background: accent }} />
       <span className="stat-label">{label}</span>
       <strong className="stat-value">{value}</strong>
+    </div>
+  );
+}
+
+function Field({ label, children, hint }) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      {children}
+      {hint ? <span className="field-hint">{hint}</span> : null}
+    </label>
+  );
+}
+
+function CatalogField({
+  label,
+  value,
+  onChange,
+  listId,
+  placeholder,
+  hint,
+  options,
+}) {
+  return (
+    <Field label={label} hint={hint}>
+      <input
+        className="text-input"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        list={listId}
+        placeholder={placeholder}
+        required
+      />
+      <datalist id={listId}>
+        {options.map((option) => (
+          <option key={`${listId}-${option.value}`} value={option.value} label={option.label} />
+        ))}
+      </datalist>
+    </Field>
+  );
+}
+
+function SelectionSummary({ artist, album, genre }) {
+  return (
+    <div className="selection-summary">
+      <div className="helper-card">
+        <span className="helper-label">Артист</span>
+        {artist ? (
+          <>
+            <strong>{artist.name}</strong>
+            <span>{artist.followersCount} подписчиков</span>
+            <p>{artist.bio || 'Био пока не заполнено.'}</p>
+          </>
+        ) : (
+          <>
+            <strong>Будет создан новый артист</strong>
+            <p>Если имени ещё нет в каталоге, backend создаст сущность автоматически.</p>
+          </>
+        )}
+      </div>
+      <div className="helper-card">
+        <span className="helper-label">Альбом</span>
+        {album ? (
+          <>
+            <strong>{album.title}</strong>
+            <span>{album.year} · {album.artistName}</span>
+            <p>Год и градиент можно подтянуть из существующего альбома.</p>
+          </>
+        ) : (
+          <>
+            <strong>Будет создан новый альбом</strong>
+            <p>Это удобно для одиночного релиза или первой загрузки релиза в каталог.</p>
+          </>
+        )}
+      </div>
+      <div className="helper-card">
+        <span className="helper-label">Жанр</span>
+        {genre ? (
+          <>
+            <strong>{genre.name}</strong>
+            <span>{genre.trackCount} треков в жанре</span>
+            <p>Можно переиспользовать уже существующий жанр и его цветовую схему.</p>
+          </>
+        ) : (
+          <>
+            <strong>Будет создан новый жанр</strong>
+            <p>Подходит, если в каталоге появляется новая категория музыки.</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ModalShell({ title, kicker, onClose, children }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+        <div className="panel-heading compact">
+          <div>
+            <span className="panel-kicker">{kicker}</span>
+            <h2>{title}</h2>
+          </div>
+          <button className="ghost-btn" type="button" onClick={onClose}>Закрыть</button>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }
@@ -65,136 +222,57 @@ function TrackCard({ track, onEdit, onDelete }) {
           <span>{track.plays}</span>
           <span>#{track.trackNumber}</span>
         </div>
+        {track.audioUrl ? (
+          <audio className="audio-preview" controls preload="none" src={track.audioUrl}>
+            Ваш браузер не поддерживает аудио.
+          </audio>
+        ) : null}
       </div>
       <div className="track-actions">
-        <button className="ghost-btn" onClick={() => onEdit(track)}>Редактировать</button>
-        <button className="danger-btn" onClick={() => onDelete(track)}>Удалить</button>
+        <button className="ghost-btn" type="button" onClick={() => onEdit(track)}>Редактировать</button>
+        <button className="danger-btn" type="button" onClick={() => onDelete(track)}>Удалить</button>
       </div>
     </article>
   );
 }
 
-function Field({ label, children, hint }) {
-  return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      {children}
-      {hint ? <span className="field-hint">{hint}</span> : null}
-    </label>
-  );
-}
-
-function SelectionSummary({ artist, album, genre }) {
-  return (
-    <div className="selection-summary">
-      <div className="helper-card">
-        <span className="helper-label">Артист</span>
-        {artist ? (
-          <>
-            <strong>{artist.name}</strong>
-            <span>{artist.followersCount} подписчиков</span>
-            <p>{artist.bio || 'Био не заполнено.'}</p>
-          </>
-        ) : (
-          <>
-            <strong>Новый артист</strong>
-            <p>Будет создан автоматически, если имени пока нет в каталоге.</p>
-          </>
-        )}
-      </div>
-      <div className="helper-card">
-        <span className="helper-label">Альбом</span>
-        {album ? (
-          <>
-            <strong>{album.title}</strong>
-            <span>{album.year} · {album.artistName}</span>
-            <p>Если выберешь этот альбом, год и градиент подставятся автоматически.</p>
-          </>
-        ) : (
-          <>
-            <strong>Новый альбом</strong>
-            <p>Можно просто ввести название — альбом создастся внутри выбранного артиста.</p>
-          </>
-        )}
-      </div>
-      <div className="helper-card">
-        <span className="helper-label">Жанр</span>
-        {genre ? (
-          <>
-            <strong>{genre.name}</strong>
-            <p>Градиент каталога синхронизирован с выбранным жанром.</p>
-          </>
-        ) : (
-          <>
-            <strong>Новый жанр</strong>
-            <p>Если такого жанра ещё нет, он тоже будет создан автоматически.</p>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function CatalogField({
-  label,
-  value,
-  onChange,
-  listId,
-  placeholder,
-  hint,
-  options,
+function DirectoryCard({
+  title,
+  subtitle,
+  description,
+  coverUrl,
+  badges,
+  onEdit,
+  onDelete,
+  deleteDisabled,
 }) {
   return (
-    <Field label={label} hint={hint}>
-      <input
-        className="text-input"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        list={listId}
-        placeholder={placeholder}
-        required
-      />
-      <datalist id={listId}>
-        {options.map((option) => (
-          <option key={option.value} value={option.value} label={option.label} />
-        ))}
-      </datalist>
-    </Field>
+    <article className="directory-card">
+      <div className="directory-main">
+        {coverUrl ? (
+          <img className="directory-cover" src={coverUrl} alt="" />
+        ) : (
+          <div className="directory-cover fallback">{title.slice(0, 1)}</div>
+        )}
+        <div className="directory-copy">
+          <strong>{title}</strong>
+          {subtitle ? <span>{subtitle}</span> : null}
+          {description ? <p>{description}</p> : null}
+          <div className="badge-row">
+            {badges.map((badge) => (
+              <span key={`${title}-${badge}`} className="soft-chip">{badge}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="track-actions">
+        <button className="ghost-btn" type="button" onClick={onEdit}>Редактировать</button>
+        <button className="danger-btn" type="button" onClick={onDelete} disabled={deleteDisabled}>
+          Удалить
+        </button>
+      </div>
+    </article>
   );
-}
-
-function buildTrackPayload(track) {
-  return {
-    title: track.title,
-    artistName: track.artist,
-    albumTitle: track.album,
-    genreName: track.genre,
-    year: track.year,
-    gradient: track.gradient,
-    trackNumber: track.trackNumber,
-  };
-}
-
-async function apiRequest(path, token, options = {}) {
-  const isForm = options.body instanceof FormData;
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
-      'X-Admin-Token': token,
-      ...(options.headers || {}),
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(readErrorMessage(await response.text()) || `Request failed: ${response.status}`);
-  }
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  return response.json();
 }
 
 export default function App() {
@@ -204,10 +282,12 @@ export default function App() {
   const [isAuthenticating, setIsAuthenticating] = useState(false);
 
   const [overview, setOverview] = useState(null);
-  const [tracks, setTracks] = useState([]);
+  const [tracksState, setTracksState] = useState({ items: [], total: 0, limit: TRACKS_PAGE_SIZE, offset: 0 });
   const [catalogOptions, setCatalogOptions] = useState({ genres: [], artists: [], albums: [] });
-  const [search, setSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [filters, setFilters] = useState({ search: '', artistId: '', albumId: '', genre: '', year: '' });
+  const [page, setPage] = useState(0);
+  const [isBootstrapping, setIsBootstrapping] = useState(false);
+  const [isTrackListLoading, setIsTrackListLoading] = useState(false);
   const [pageError, setPageError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
@@ -217,10 +297,53 @@ export default function App() {
   const [editForm, setEditForm] = useState(null);
   const [isSavingTrack, setIsSavingTrack] = useState(false);
 
+  const [editingArtist, setEditingArtist] = useState(null);
+  const [artistForm, setArtistForm] = useState(null);
+  const [isSavingArtist, setIsSavingArtist] = useState(false);
+
+  const [editingAlbum, setEditingAlbum] = useState(null);
+  const [albumForm, setAlbumForm] = useState(null);
+  const [isSavingAlbum, setIsSavingAlbum] = useState(false);
+
+  const [editingGenre, setEditingGenre] = useState(null);
+  const [genreForm, setGenreForm] = useState(null);
+  const [isSavingGenre, setIsSavingGenre] = useState(false);
+
   const recentTracks = overview?.recentTracks ?? [];
-  const catalogTitle = useMemo(
-    () => (search.trim() ? `Каталог · найдено ${tracks.length}` : `Каталог · ${tracks.length} треков`),
-    [search, tracks.length]
+  const tracks = tracksState.items;
+  const totalPages = Math.max(1, Math.ceil((tracksState.total || 0) / TRACKS_PAGE_SIZE));
+  const currentPage = page + 1;
+
+  const selectedFilterArtistId = Number(filters.artistId) || null;
+  const filteredAlbumOptions = useMemo(() => {
+    const albums = selectedFilterArtistId
+      ? catalogOptions.albums.filter((album) => album.artistId === selectedFilterArtistId)
+      : catalogOptions.albums;
+    return albums;
+  }, [catalogOptions.albums, selectedFilterArtistId]);
+
+  const yearOptions = useMemo(
+    () => [...new Set(catalogOptions.albums.map((album) => album.year))].sort((left, right) => right - left),
+    [catalogOptions.albums]
+  );
+
+  const catalogTitle = useMemo(() => {
+    if (tracksState.total === 0) {
+      return 'Каталог · ничего не найдено';
+    }
+    return filters.search.trim()
+      ? `Каталог · найдено ${tracksState.total}`
+      : `Каталог · ${tracksState.total} треков`;
+  }, [filters.search, tracksState.total]);
+
+  const artistDatalistOptions = useMemo(
+    () => catalogOptions.artists.map((artist) => ({ value: artist.name, label: `${artist.name} · ${artist.trackCount} треков` })),
+    [catalogOptions.artists]
+  );
+
+  const genreDatalistOptions = useMemo(
+    () => catalogOptions.genres.map((genre) => ({ value: genre.name, label: `${genre.name} · ${genre.trackCount} треков` })),
+    [catalogOptions.genres]
   );
 
   const selectedUploadArtist = useMemo(
@@ -251,11 +374,6 @@ export default function App() {
     [catalogOptions.genres, editForm?.genreName]
   );
 
-  const artistOptions = useMemo(
-    () => catalogOptions.artists.map((artist) => ({ value: artist.name, label: `${artist.name} · ${artist.followersCount} подписчиков` })),
-    [catalogOptions.artists]
-  );
-
   const uploadAlbumOptions = useMemo(() => {
     const albums = selectedUploadArtist
       ? catalogOptions.albums.filter((album) => album.artistId === selectedUploadArtist.id)
@@ -270,20 +388,9 @@ export default function App() {
     return albums.map((album) => ({ value: album.title, label: `${album.artistName} · ${album.year}` }));
   }, [catalogOptions.albums, selectedEditArtist]);
 
-  const genreOptions = useMemo(
-    () => catalogOptions.genres.map((genre) => ({ value: genre.name, label: `Градиент ${genre.gradient}` })),
-    [catalogOptions.genres]
-  );
-
   const loadOverview = async (token) => {
     const data = await apiRequest('/admin/overview', token);
     setOverview(data);
-  };
-
-  const loadTracks = async (token, query = '') => {
-    const suffix = query.trim() ? `?q=${encodeURIComponent(query.trim())}&limit=120` : '?limit=120';
-    const data = await apiRequest(`/admin/tracks${suffix}`, token);
-    setTracks(data);
   };
 
   const loadOptions = async (token) => {
@@ -291,41 +398,55 @@ export default function App() {
     setCatalogOptions(data);
   };
 
-  const bootstrap = async (token) => {
-    setIsLoading(true);
-    setPageError('');
+  const loadTracks = async (token, activeFilters, activePage) => {
+    setIsTrackListLoading(true);
     try {
-      await Promise.all([loadOverview(token), loadTracks(token, search), loadOptions(token)]);
-    } catch (error) {
-      setPageError(error.message || 'Не удалось загрузить админ-панель');
-      throw error;
+      const query = buildTrackQuery(activeFilters, activePage);
+      const data = await apiRequest(`/admin/tracks?${query}`, token);
+      setTracksState(data);
     } finally {
-      setIsLoading(false);
+      setIsTrackListLoading(false);
     }
+  };
+
+  const refreshAdminData = async (nextPage = page, nextFilters = filters) => {
+    await Promise.all([
+      loadOverview(adminToken),
+      loadOptions(adminToken),
+      loadTracks(adminToken, nextFilters, nextPage),
+    ]);
   };
 
   useEffect(() => {
     if (!adminToken) return;
-    bootstrap(adminToken).catch(() => {});
+
+    setIsBootstrapping(true);
+    setPageError('');
+
+    Promise.all([loadOverview(adminToken), loadOptions(adminToken)])
+      .catch((error) => {
+        setPageError(error.message || 'Не удалось загрузить административные данные');
+      })
+      .finally(() => setIsBootstrapping(false));
   }, [adminToken]);
 
   useEffect(() => {
     if (!adminToken) return;
+
     const timeout = setTimeout(() => {
-      loadTracks(adminToken, search).catch((error) => setPageError(error.message || 'Не удалось загрузить каталог'));
+      loadTracks(adminToken, filters, page).catch((error) => {
+        setPageError(error.message || 'Не удалось загрузить каталог');
+      });
     }, 250);
+
     return () => clearTimeout(timeout);
-  }, [adminToken, search]);
+  }, [adminToken, filters, page]);
 
   useEffect(() => {
-    if (!successMessage) return;
-    const timeout = setTimeout(() => setSuccessMessage(''), 2800);
+    if (!successMessage) return undefined;
+    const timeout = setTimeout(() => setSuccessMessage(''), 3200);
     return () => clearTimeout(timeout);
   }, [successMessage]);
-
-  const refreshAdminData = async () => {
-    await Promise.all([loadOverview(adminToken), loadTracks(adminToken, search), loadOptions(adminToken)]);
-  };
 
   const handleTokenSubmit = async (event) => {
     event.preventDefault();
@@ -347,8 +468,28 @@ export default function App() {
     setAdminToken('');
     setTokenDraft('');
     setOverview(null);
-    setTracks([]);
+    setTracksState({ items: [], total: 0, limit: TRACKS_PAGE_SIZE, offset: 0 });
+    setCatalogOptions({ genres: [], artists: [], albums: [] });
     setEditingTrack(null);
+    setEditForm(null);
+    setEditingArtist(null);
+    setEditingAlbum(null);
+    setEditingGenre(null);
+  };
+
+  const updateFilter = (key, value) => {
+    setPage(0);
+    setFilters((prev) => {
+      if (key === 'artistId') {
+        return { ...prev, artistId: value, albumId: '' };
+      }
+      return { ...prev, [key]: value };
+    });
+  };
+
+  const clearFilters = () => {
+    setPage(0);
+    setFilters({ search: '', artistId: '', albumId: '', genre: '', year: '' });
   };
 
   const setUploadValue = (key, value) => {
@@ -428,12 +569,10 @@ export default function App() {
     }
 
     try {
-      await apiRequest('/admin/upload-track', adminToken, {
-        method: 'POST',
-        body: formData,
-      });
+      await apiRequest('/admin/upload-track', adminToken, { method: 'POST', body: formData });
       setUploadForm(emptyUploadForm);
-      await refreshAdminData();
+      setPage(0);
+      await refreshAdminData(0);
       setSuccessMessage('Трек загружен и появился в каталоге.');
     } catch (error) {
       setPageError(error.message || 'Не удалось загрузить трек');
@@ -450,8 +589,10 @@ export default function App() {
   const handleEditSave = async (event) => {
     event.preventDefault();
     if (!editingTrack || !editForm) return;
+
     setIsSavingTrack(true);
     setPageError('');
+
     try {
       await apiRequest(`/admin/tracks/${editingTrack.id}`, adminToken, {
         method: 'PATCH',
@@ -475,14 +616,159 @@ export default function App() {
   };
 
   const handleDeleteTrack = async (track) => {
-    if (!window.confirm(`Удалить трек «${track.title}»?`)) return;
+    if (!window.confirm(`Удалить трек «${track.title}»? Если он был последним, пустые сущности тоже будут убраны.`)) return;
+
     setPageError('');
+
     try {
       await apiRequest(`/admin/tracks/${track.id}`, adminToken, { method: 'DELETE' });
-      await refreshAdminData();
+      const nextPage = page > 0 && tracks.length === 1 ? page - 1 : page;
+      setPage(nextPage);
+      await refreshAdminData(nextPage);
       setSuccessMessage('Трек удалён из каталога.');
     } catch (error) {
       setPageError(error.message || 'Не удалось удалить трек');
+    }
+  };
+
+  const handleArtistEditStart = (artist) => {
+    setEditingArtist(artist);
+    setArtistForm({
+      name: artist.name,
+      gradient: artist.gradient,
+      followersCount: artist.followersCount,
+      bio: artist.bio || '',
+    });
+  };
+
+  const handleArtistSave = async (event) => {
+    event.preventDefault();
+    if (!editingArtist || !artistForm) return;
+
+    setIsSavingArtist(true);
+    setPageError('');
+    try {
+      await apiRequest(`/admin/artists/${editingArtist.id}`, adminToken, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...artistForm,
+          name: artistForm.name.trim(),
+          bio: artistForm.bio.trim() || null,
+        }),
+      });
+      setEditingArtist(null);
+      setArtistForm(null);
+      await refreshAdminData();
+      setSuccessMessage('Карточка артиста обновлена.');
+    } catch (error) {
+      setPageError(error.message || 'Не удалось обновить артиста');
+    } finally {
+      setIsSavingArtist(false);
+    }
+  };
+
+  const handleDeleteArtist = async (artist) => {
+    if (!window.confirm(`Удалить артиста «${artist.name}»? Это сработает только если у него нет альбомов и треков.`)) return;
+    setPageError('');
+    try {
+      await apiRequest(`/admin/artists/${artist.id}`, adminToken, { method: 'DELETE' });
+      await refreshAdminData();
+      setSuccessMessage('Пустой артист удалён из справочника.');
+    } catch (error) {
+      setPageError(error.message || 'Не удалось удалить артиста');
+    }
+  };
+
+  const handleAlbumEditStart = (album) => {
+    setEditingAlbum(album);
+    setAlbumForm({
+      title: album.title,
+      artistId: String(album.artistId),
+      year: album.year,
+      gradient: album.gradient,
+    });
+  };
+
+  const handleAlbumSave = async (event) => {
+    event.preventDefault();
+    if (!editingAlbum || !albumForm) return;
+
+    setIsSavingAlbum(true);
+    setPageError('');
+    try {
+      await apiRequest(`/admin/albums/${editingAlbum.id}`, adminToken, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...albumForm,
+          title: albumForm.title.trim(),
+          artistId: Number(albumForm.artistId),
+        }),
+      });
+      setEditingAlbum(null);
+      setAlbumForm(null);
+      await refreshAdminData();
+      setSuccessMessage('Альбом обновлён.');
+    } catch (error) {
+      setPageError(error.message || 'Не удалось обновить альбом');
+    } finally {
+      setIsSavingAlbum(false);
+    }
+  };
+
+  const handleDeleteAlbum = async (album) => {
+    if (!window.confirm(`Удалить альбом «${album.title}»? Это возможно только если в нём больше нет треков.`)) return;
+    setPageError('');
+    try {
+      await apiRequest(`/admin/albums/${album.id}`, adminToken, { method: 'DELETE' });
+      await refreshAdminData();
+      setSuccessMessage('Пустой альбом удалён из справочника.');
+    } catch (error) {
+      setPageError(error.message || 'Не удалось удалить альбом');
+    }
+  };
+
+  const handleGenreEditStart = (genre) => {
+    setEditingGenre(genre);
+    setGenreForm({
+      name: genre.name,
+      gradient: genre.gradient,
+    });
+  };
+
+  const handleGenreSave = async (event) => {
+    event.preventDefault();
+    if (!editingGenre || !genreForm) return;
+
+    setIsSavingGenre(true);
+    setPageError('');
+    try {
+      await apiRequest(`/admin/genres/${editingGenre.id}`, adminToken, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...genreForm,
+          name: genreForm.name.trim(),
+        }),
+      });
+      setEditingGenre(null);
+      setGenreForm(null);
+      await refreshAdminData();
+      setSuccessMessage('Жанр обновлён.');
+    } catch (error) {
+      setPageError(error.message || 'Не удалось обновить жанр');
+    } finally {
+      setIsSavingGenre(false);
+    }
+  };
+
+  const handleDeleteGenre = async (genre) => {
+    if (!window.confirm(`Удалить жанр «${genre.name}»? Это возможно только если в нём больше нет треков.`)) return;
+    setPageError('');
+    try {
+      await apiRequest(`/admin/genres/${genre.id}`, adminToken, { method: 'DELETE' });
+      await refreshAdminData();
+      setSuccessMessage('Пустой жанр удалён из справочника.');
+    } catch (error) {
+      setPageError(error.message || 'Не удалось удалить жанр');
     }
   };
 
@@ -491,13 +777,13 @@ export default function App() {
       <div className="login-shell">
         <div className="login-card">
           <span className="eyebrow">BeatQuest Admin</span>
-          <h1>Контент-панель для музыкального каталога</h1>
+          <h1>Админ-панель для управления музыкальным каталогом</h1>
           <p>
-            Отдельный административный frontend для загрузки, обновления и ревизии треков.
-            Логика остаётся в `music-service`, а админка работает через gateway.
+            Панель подключается к `music-service` через gateway, использует защищённые `/admin/*`
+            endpoint'ы и даёт быстрый доступ к трекам, артистам, альбомам и жанрам.
           </p>
           <form className="token-form" onSubmit={handleTokenSubmit}>
-            <Field label="Admin token" hint="По умолчанию берётся из `MUSIC_ADMIN_TOKEN` в `.env`.">
+            <Field label="Admin token" hint="По умолчанию значение берётся из `MUSIC_ADMIN_TOKEN` в `.env`.">
               <input
                 className="text-input"
                 type="password"
@@ -522,15 +808,15 @@ export default function App() {
       <header className="hero">
         <div className="hero-copy">
           <span className="eyebrow">BeatQuest Admin</span>
-          <h1>Управляй каталогом так, как будто это уже живой продукт</h1>
+          <h1>Редактируй каталог как живой продукт, а не как демо-таблицу</h1>
           <p>
-            Здесь админ работает с каталогом, а не “рисует статистику руками”.
-            Артисты, альбомы и жанры подсказываются из реальных данных сервиса.
+            Админка теперь умеет не только загружать треки, но и поддерживать в порядке справочники,
+            фильтровать большой каталог, слушать превью и безопасно чистить пустые сущности.
           </p>
         </div>
         <div className="hero-actions">
           <a className="ghost-btn link-btn" href="/" target="_blank" rel="noreferrer">Открыть пользовательский frontend</a>
-          <button className="ghost-btn" onClick={handleLogout}>Выйти</button>
+          <button className="ghost-btn" type="button" onClick={handleLogout}>Выйти</button>
         </div>
       </header>
 
@@ -538,24 +824,24 @@ export default function App() {
       {successMessage ? <div className="banner success">{successMessage}</div> : null}
 
       <section className="stats-grid">
-        <StatCard label="Треков в каталоге" value={overview?.trackCount ?? '—'} accent="linear-gradient(135deg, #ff7b54, #ffb86b)" />
+        <StatCard label="Треков" value={overview?.trackCount ?? '—'} accent="linear-gradient(135deg, #ff7b54, #ffb86b)" />
         <StatCard label="Альбомов" value={overview?.albumCount ?? '—'} accent="linear-gradient(135deg, #ff6b6b, #feca57)" />
         <StatCard label="Артистов" value={overview?.artistCount ?? '—'} accent="linear-gradient(135deg, #1dd1a1, #48dbfb)" />
-        <StatCard label="Жанров" value={overview?.genreCount ?? '—'} accent="linear-gradient(135deg, #5f27cd, #54a0ff)" />
+        <StatCard label="Жанров" value={overview?.genreCount ?? '—'} accent="linear-gradient(135deg, #54a0ff, #9c88ff)" />
       </section>
 
-      <main className="content-grid">
+      <section className="content-grid">
         <section className="panel upload-panel">
           <div className="panel-heading">
             <div>
               <span className="panel-kicker">Новая поставка</span>
               <h2>Загрузить трек</h2>
             </div>
-            <span className="panel-badge">Каталог подсказывает значения</span>
+            <span className="panel-badge">Подсказки по каталогу в реальном времени</span>
           </div>
 
           <form className="form-grid" onSubmit={handleUpload}>
-            <Field label="Название трека" hint="Нельзя создать дубль трека у того же артиста.">
+            <Field label="Название трека" hint="Backend не даст создать дубликат у того же артиста.">
               <input className="text-input" value={uploadForm.title} onChange={(e) => setUploadValue('title', e.target.value)} required />
             </Field>
             <CatalogField
@@ -564,8 +850,8 @@ export default function App() {
               onChange={handleUploadArtistChange}
               listId="artist-options"
               placeholder="Начни вводить имя артиста"
-              hint="Можно выбрать существующего артиста или ввести нового."
-              options={artistOptions}
+              hint="Можно выбрать существующего артиста или создать нового."
+              options={artistDatalistOptions}
             />
             <CatalogField
               label="Альбом"
@@ -573,7 +859,7 @@ export default function App() {
               onChange={handleUploadAlbumChange}
               listId="upload-album-options"
               placeholder={selectedUploadArtist ? `Альбомы ${selectedUploadArtist.name}` : 'Начни вводить название альбома'}
-              hint="Список подстраивается под выбранного артиста."
+              hint="Список альбомов подстраивается под выбранного артиста."
               options={uploadAlbumOptions}
             />
             <CatalogField
@@ -582,19 +868,19 @@ export default function App() {
               onChange={handleUploadGenreChange}
               listId="genre-options"
               placeholder="Например, Synthwave"
-              hint="Есть поиск по существующим жанрам."
-              options={genreOptions}
+              hint="Можно выбрать из существующих жанров или создать новый."
+              options={genreDatalistOptions}
             />
             <Field label="Год альбома">
-              <input className="text-input" type="number" value={uploadForm.year} onChange={(e) => setUploadValue('year', Number(e.target.value))} required />
+              <input className="text-input" type="number" min="1900" max="2100" value={uploadForm.year} onChange={(e) => setUploadValue('year', Number(e.target.value))} required />
             </Field>
             <Field label="Градиент">
-              <input className="text-input" type="number" min="0" max="11" value={uploadForm.gradient} onChange={(e) => setUploadValue('gradient', Number(e.target.value))} />
+              <input className="text-input" type="number" min="0" max="11" value={uploadForm.gradient} onChange={(e) => setUploadValue('gradient', Number(e.target.value))} required />
             </Field>
             <Field label="Номер трека">
-              <input className="text-input" type="number" min="1" value={uploadForm.trackNumber} onChange={(e) => setUploadValue('trackNumber', Number(e.target.value))} />
+              <input className="text-input" type="number" min="1" max="999" value={uploadForm.trackNumber} onChange={(e) => setUploadValue('trackNumber', Number(e.target.value))} required />
             </Field>
-            <Field label="Аудиофайл" hint="Длительность определится автоматически.">
+            <Field label="Аудиофайл" hint="Длительность определяется на backend автоматически.">
               <input className="file-input" type="file" accept="audio/*" onChange={(e) => setUploadValue('audioFile', e.target.files?.[0] ?? null)} required />
             </Field>
             <Field label="Обложка">
@@ -612,13 +898,14 @@ export default function App() {
         <section className="panel side-panel">
           <div className="panel-heading compact">
             <div>
-              <span className="panel-kicker">Сразу после входа</span>
+              <span className="panel-kicker">Быстрый доступ</span>
               <h2>Последние добавления</h2>
             </div>
+            {isBootstrapping ? <span className="soft-chip">Загружаем...</span> : null}
           </div>
           <div className="recent-list">
             {recentTracks.map((track) => (
-              <button key={track.id} className="recent-item" onClick={() => handleEditStart(track)}>
+              <button key={track.id} className="recent-item" type="button" onClick={() => handleEditStart(track)}>
                 {track.coverUrl ? (
                   <img src={track.coverUrl} alt="" />
                 ) : (
@@ -630,94 +917,286 @@ export default function App() {
                 </div>
               </button>
             ))}
-            {!recentTracks.length && <p className="muted-copy">Пока пусто — после загрузки треки появятся здесь.</p>}
+            {!recentTracks.length && <p className="muted-copy">После загрузки свежие треки появятся здесь.</p>}
           </div>
         </section>
+      </section>
 
-        <section className="panel catalog-panel">
-          <div className="panel-heading compact">
-            <div>
-              <span className="panel-kicker">Контроль каталога</span>
-              <h2>{catalogTitle}</h2>
-            </div>
-            <input
-              className="search-input"
-              placeholder="Поиск по треку, артисту, альбому, жанру..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+      <section className="panel catalog-panel">
+        <div className="panel-heading">
+          <div>
+            <span className="panel-kicker">Контроль каталога</span>
+            <h2>{catalogTitle}</h2>
           </div>
-
-          <div className="catalog-list">
-            {isLoading ? <p className="muted-copy">Подгружаем каталог...</p> : null}
-            {!isLoading && tracks.map((track) => (
-              <TrackCard key={track.id} track={track} onEdit={handleEditStart} onDelete={handleDeleteTrack} />
-            ))}
-            {!isLoading && !tracks.length ? <p className="muted-copy">По текущему фильтру ничего не найдено.</p> : null}
-          </div>
-        </section>
-      </main>
-
-      {editingTrack && editForm ? (
-        <div className="modal-backdrop" onClick={() => setEditingTrack(null)}>
-          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
-            <div className="panel-heading compact">
-              <div>
-                <span className="panel-kicker">Редактирование</span>
-                <h2>{editingTrack.title}</h2>
-              </div>
-              <button className="ghost-btn" onClick={() => setEditingTrack(null)}>Закрыть</button>
-            </div>
-
-            <form className="form-grid" onSubmit={handleEditSave}>
-              <Field label="Название трека" hint="Статистика прослушиваний и подписчиков больше не редактируется вручную.">
-                <input className="text-input" value={editForm.title} onChange={(e) => setEditValue('title', e.target.value)} required />
-              </Field>
-              <CatalogField
-                label="Артист"
-                value={editForm.artistName}
-                onChange={handleEditArtistChange}
-                listId="artist-options-edit"
-                placeholder="Выбери артиста"
-                hint="Можно выбрать другого существующего артиста или создать нового."
-                options={artistOptions}
-              />
-              <CatalogField
-                label="Альбом"
-                value={editForm.albumTitle}
-                onChange={handleEditAlbumChange}
-                listId="edit-album-options"
-                placeholder="Выбери альбом"
-                hint="Список фильтруется по выбранному артисту."
-                options={editAlbumOptions}
-              />
-              <CatalogField
-                label="Жанр"
-                value={editForm.genreName}
-                onChange={handleEditGenreChange}
-                listId="genre-options-edit"
-                placeholder="Выбери жанр"
-                hint="Жанр можно выбрать из каталога или ввести новый."
-                options={genreOptions}
-              />
-              <Field label="Год альбома">
-                <input className="text-input" type="number" value={editForm.year} onChange={(e) => setEditValue('year', Number(e.target.value))} required />
-              </Field>
-              <Field label="Градиент">
-                <input className="text-input" type="number" min="0" max="11" value={editForm.gradient} onChange={(e) => setEditValue('gradient', Number(e.target.value))} />
-              </Field>
-              <Field label="Номер трека">
-                <input className="text-input" type="number" min="1" value={editForm.trackNumber} onChange={(e) => setEditValue('trackNumber', Number(e.target.value))} />
-              </Field>
-
-              <SelectionSummary artist={selectedEditArtist} album={selectedEditAlbum} genre={selectedEditGenre} />
-
-              <button className="primary-btn wide" disabled={isSavingTrack}>
-                {isSavingTrack ? 'Сохраняем изменения...' : 'Сохранить изменения'}
-              </button>
-            </form>
+          <div className="toolbar-actions">
+            <span className="soft-chip">Страница {currentPage} из {totalPages}</span>
+            <span className="soft-chip">{tracks.length} на экране</span>
           </div>
         </div>
+
+        <div className="filters-grid">
+          <Field label="Поиск">
+            <input
+              className="search-input"
+              placeholder="Трек, артист, альбом, жанр..."
+              value={filters.search}
+              onChange={(event) => updateFilter('search', event.target.value)}
+            />
+          </Field>
+          <Field label="Артист">
+            <select className="text-input" value={filters.artistId} onChange={(event) => updateFilter('artistId', event.target.value)}>
+              <option value="">Все артисты</option>
+              {catalogOptions.artists.map((artist) => (
+                <option key={artist.id} value={artist.id}>{artist.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Альбом">
+            <select className="text-input" value={filters.albumId} onChange={(event) => updateFilter('albumId', event.target.value)}>
+              <option value="">Все альбомы</option>
+              {filteredAlbumOptions.map((album) => (
+                <option key={album.id} value={album.id}>{album.title} · {album.artistName}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Жанр">
+            <select className="text-input" value={filters.genre} onChange={(event) => updateFilter('genre', event.target.value)}>
+              <option value="">Все жанры</option>
+              {catalogOptions.genres.map((genre) => (
+                <option key={genre.id} value={genre.name}>{genre.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Год">
+            <select className="text-input" value={filters.year} onChange={(event) => updateFilter('year', event.target.value)}>
+              <option value="">Все годы</option>
+              {yearOptions.map((year) => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </select>
+          </Field>
+          <div className="filter-actions">
+            <button className="ghost-btn" type="button" onClick={clearFilters}>Сбросить фильтры</button>
+          </div>
+        </div>
+
+        <div className="catalog-list">
+          {isTrackListLoading ? <p className="muted-copy">Подгружаем каталог...</p> : null}
+          {!isTrackListLoading && !tracks.length ? <p className="muted-copy">По текущему фильтру ничего не найдено.</p> : null}
+          {!isTrackListLoading && tracks.map((track) => (
+            <TrackCard key={track.id} track={track} onEdit={handleEditStart} onDelete={handleDeleteTrack} />
+          ))}
+        </div>
+
+        <div className="pagination-bar">
+          <button className="ghost-btn" type="button" disabled={page === 0 || isTrackListLoading} onClick={() => setPage((prev) => Math.max(0, prev - 1))}>
+            Назад
+          </button>
+          <span className="pagination-copy">
+            {tracksState.total ? `Показаны ${tracksState.offset + 1}-${tracksState.offset + tracks.length} из ${tracksState.total}` : 'Нет результатов'}
+          </span>
+          <button
+            className="ghost-btn"
+            type="button"
+            disabled={currentPage >= totalPages || isTrackListLoading}
+            onClick={() => setPage((prev) => prev + 1)}
+          >
+            Вперёд
+          </button>
+        </div>
+      </section>
+
+      <section className="management-grid">
+        <section className="panel management-panel">
+          <div className="panel-heading compact">
+            <div>
+              <span className="panel-kicker">Справочник</span>
+              <h2>Артисты</h2>
+            </div>
+            <span className="soft-chip">{catalogOptions.artists.length}</span>
+          </div>
+          <div className="directory-list">
+            {catalogOptions.artists.map((artist) => (
+              <DirectoryCard
+                key={artist.id}
+                title={artist.name}
+                subtitle={`${artist.followersCount} подписчиков`}
+                description={artist.bio || 'Био не заполнено.'}
+                coverUrl={artist.coverUrl}
+                badges={[`${artist.albumCount} альбомов`, `${artist.trackCount} треков`, `Градиент ${artist.gradient}`]}
+                onEdit={() => handleArtistEditStart(artist)}
+                onDelete={() => handleDeleteArtist(artist)}
+                deleteDisabled={artist.albumCount > 0 || artist.trackCount > 0}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="panel management-panel">
+          <div className="panel-heading compact">
+            <div>
+              <span className="panel-kicker">Справочник</span>
+              <h2>Альбомы</h2>
+            </div>
+            <span className="soft-chip">{catalogOptions.albums.length}</span>
+          </div>
+          <div className="directory-list">
+            {catalogOptions.albums.map((album) => (
+              <DirectoryCard
+                key={album.id}
+                title={album.title}
+                subtitle={`${album.artistName} · ${album.year}`}
+                description={album.trackCount ? 'Можно менять название, год, артиста и визуальный стиль.' : 'Пустой альбом можно удалить прямо из панели.'}
+                coverUrl={album.coverUrl}
+                badges={[`${album.trackCount} треков`, `Градиент ${album.gradient}`]}
+                onEdit={() => handleAlbumEditStart(album)}
+                onDelete={() => handleDeleteAlbum(album)}
+                deleteDisabled={album.trackCount > 0}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="panel management-panel">
+          <div className="panel-heading compact">
+            <div>
+              <span className="panel-kicker">Справочник</span>
+              <h2>Жанры</h2>
+            </div>
+            <span className="soft-chip">{catalogOptions.genres.length}</span>
+          </div>
+          <div className="directory-list">
+            {catalogOptions.genres.map((genre) => (
+              <DirectoryCard
+                key={genre.id}
+                title={genre.name}
+                subtitle={`Градиент ${genre.gradient}`}
+                description={genre.trackCount ? 'Жанр уже используется в каталоге.' : 'Пустой жанр можно безопасно удалить.'}
+                coverUrl={null}
+                badges={[`${genre.trackCount} треков`]}
+                onEdit={() => handleGenreEditStart(genre)}
+                onDelete={() => handleDeleteGenre(genre)}
+                deleteDisabled={genre.trackCount > 0}
+              />
+            ))}
+          </div>
+        </section>
+      </section>
+
+      {editingTrack && editForm ? (
+        <ModalShell title={editingTrack.title} kicker="Редактирование трека" onClose={() => { setEditingTrack(null); setEditForm(null); }}>
+          <form className="form-grid" onSubmit={handleEditSave}>
+            <Field label="Название трека">
+              <input className="text-input" value={editForm.title} onChange={(e) => setEditValue('title', e.target.value)} required />
+            </Field>
+            <CatalogField
+              label="Артист"
+              value={editForm.artistName}
+              onChange={handleEditArtistChange}
+              listId="artist-options-edit"
+              placeholder="Выбери артиста"
+              hint="Можно выбрать другого существующего артиста или создать нового."
+              options={artistDatalistOptions}
+            />
+            <CatalogField
+              label="Альбом"
+              value={editForm.albumTitle}
+              onChange={handleEditAlbumChange}
+              listId="edit-album-options"
+              placeholder="Выбери альбом"
+              hint="Список фильтруется по выбранному артисту."
+              options={editAlbumOptions}
+            />
+            <CatalogField
+              label="Жанр"
+              value={editForm.genreName}
+              onChange={handleEditGenreChange}
+              listId="genre-options-edit"
+              placeholder="Выбери жанр"
+              hint="Можно выбрать существующий жанр или ввести новый."
+              options={genreDatalistOptions}
+            />
+            <Field label="Год альбома">
+              <input className="text-input" type="number" min="1900" max="2100" value={editForm.year} onChange={(e) => setEditValue('year', Number(e.target.value))} required />
+            </Field>
+            <Field label="Градиент">
+              <input className="text-input" type="number" min="0" max="11" value={editForm.gradient} onChange={(e) => setEditValue('gradient', Number(e.target.value))} required />
+            </Field>
+            <Field label="Номер трека">
+              <input className="text-input" type="number" min="1" max="999" value={editForm.trackNumber} onChange={(e) => setEditValue('trackNumber', Number(e.target.value))} required />
+            </Field>
+
+            <SelectionSummary artist={selectedEditArtist} album={selectedEditAlbum} genre={selectedEditGenre} />
+
+            <button className="primary-btn wide" disabled={isSavingTrack}>
+              {isSavingTrack ? 'Сохраняем изменения...' : 'Сохранить изменения'}
+            </button>
+          </form>
+        </ModalShell>
+      ) : null}
+
+      {editingArtist && artistForm ? (
+        <ModalShell title={editingArtist.name} kicker="Редактирование артиста" onClose={() => { setEditingArtist(null); setArtistForm(null); }}>
+          <form className="form-grid" onSubmit={handleArtistSave}>
+            <Field label="Имя артиста">
+              <input className="text-input" value={artistForm.name} onChange={(e) => setArtistForm((prev) => ({ ...prev, name: e.target.value }))} required />
+            </Field>
+            <Field label="Подписчики">
+              <input className="text-input" type="number" min="0" value={artistForm.followersCount} onChange={(e) => setArtistForm((prev) => ({ ...prev, followersCount: Number(e.target.value) }))} required />
+            </Field>
+            <Field label="Градиент">
+              <input className="text-input" type="number" min="0" max="11" value={artistForm.gradient} onChange={(e) => setArtistForm((prev) => ({ ...prev, gradient: Number(e.target.value) }))} required />
+            </Field>
+            <Field label="Био" hint="Если оставить пустым, поле будет очищено.">
+              <textarea className="text-area" rows="5" value={artistForm.bio} onChange={(e) => setArtistForm((prev) => ({ ...prev, bio: e.target.value }))} />
+            </Field>
+            <button className="primary-btn wide" disabled={isSavingArtist}>
+              {isSavingArtist ? 'Сохраняем...' : 'Сохранить артиста'}
+            </button>
+          </form>
+        </ModalShell>
+      ) : null}
+
+      {editingAlbum && albumForm ? (
+        <ModalShell title={editingAlbum.title} kicker="Редактирование альбома" onClose={() => { setEditingAlbum(null); setAlbumForm(null); }}>
+          <form className="form-grid" onSubmit={handleAlbumSave}>
+            <Field label="Название альбома">
+              <input className="text-input" value={albumForm.title} onChange={(e) => setAlbumForm((prev) => ({ ...prev, title: e.target.value }))} required />
+            </Field>
+            <Field label="Артист">
+              <select className="text-input" value={albumForm.artistId} onChange={(e) => setAlbumForm((prev) => ({ ...prev, artistId: e.target.value }))} required>
+                {catalogOptions.artists.map((artist) => (
+                  <option key={artist.id} value={artist.id}>{artist.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Год">
+              <input className="text-input" type="number" min="1900" max="2100" value={albumForm.year} onChange={(e) => setAlbumForm((prev) => ({ ...prev, year: Number(e.target.value) }))} required />
+            </Field>
+            <Field label="Градиент">
+              <input className="text-input" type="number" min="0" max="11" value={albumForm.gradient} onChange={(e) => setAlbumForm((prev) => ({ ...prev, gradient: Number(e.target.value) }))} required />
+            </Field>
+            <button className="primary-btn wide" disabled={isSavingAlbum}>
+              {isSavingAlbum ? 'Сохраняем...' : 'Сохранить альбом'}
+            </button>
+          </form>
+        </ModalShell>
+      ) : null}
+
+      {editingGenre && genreForm ? (
+        <ModalShell title={editingGenre.name} kicker="Редактирование жанра" onClose={() => { setEditingGenre(null); setGenreForm(null); }}>
+          <form className="form-grid" onSubmit={handleGenreSave}>
+            <Field label="Название жанра">
+              <input className="text-input" value={genreForm.name} onChange={(e) => setGenreForm((prev) => ({ ...prev, name: e.target.value }))} required />
+            </Field>
+            <Field label="Градиент">
+              <input className="text-input" type="number" min="0" max="11" value={genreForm.gradient} onChange={(e) => setGenreForm((prev) => ({ ...prev, gradient: Number(e.target.value) }))} required />
+            </Field>
+            <button className="primary-btn wide" disabled={isSavingGenre}>
+              {isSavingGenre ? 'Сохраняем...' : 'Сохранить жанр'}
+            </button>
+          </form>
+        </ModalShell>
       ) : null}
     </div>
   );
