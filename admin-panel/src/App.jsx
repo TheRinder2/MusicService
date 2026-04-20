@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 const API_URL = (import.meta.env.VITE_ADMIN_API_URL || '/api/music').replace(/\/$/, '');
 const STORAGE_KEY = 'beatquest-admin-token';
@@ -62,6 +62,15 @@ function buildTrackQuery(filters, page) {
   return params.toString();
 }
 
+function findArtistByName(artists, value) {
+  return matchByName(artists, 'name', value);
+}
+
+function findAlbumByTitle(albums, value, artistId = null) {
+  const normalized = normalize(value);
+  return albums.find((album) => normalize(album.title) === normalized && (!artistId || album.artistId === artistId)) ?? null;
+}
+
 async function apiRequest(path, token, options = {}) {
   const isForm = options.body instanceof FormData;
   const response = await fetch(`${API_URL}${path}`, {
@@ -104,30 +113,95 @@ function Field({ label, children, hint }) {
   );
 }
 
-function CatalogField({
+function SearchableSelectField({
   label,
   value,
   onChange,
-  listId,
   placeholder,
   hint,
   options,
+  required = false,
+  allowCustom = true,
+  emptyMessage = 'Ничего не найдено.',
 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const closeTimeoutRef = useRef(null);
+
+  const filteredOptions = useMemo(() => {
+    const query = normalize(value);
+    if (!query) return options.slice(0, 8);
+    return options.filter((option) => (
+      normalize(option.value).includes(query) || normalize(option.label || '').includes(query)
+    )).slice(0, 8);
+  }, [options, value]);
+
+  useEffect(() => () => {
+    if (closeTimeoutRef.current) {
+      clearTimeout(closeTimeoutRef.current);
+    }
+  }, []);
+
+  const handleBlur = () => {
+    closeTimeoutRef.current = setTimeout(() => {
+      setIsOpen(false);
+      if (!allowCustom) {
+        const exactMatch = options.find((option) => normalize(option.value) === normalize(value));
+        if (!exactMatch) {
+          onChange('');
+        }
+      }
+    }, 120);
+  };
+
+  const handleFocus = () => {
+    if (closeTimeoutRef.current) {
+      clearTimeout(closeTimeoutRef.current);
+    }
+    setIsOpen(true);
+  };
+
+  const handleSelect = (nextValue) => {
+    onChange(nextValue);
+    setIsOpen(false);
+  };
+
   return (
     <Field label={label} hint={hint}>
-      <input
-        className="text-input"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        list={listId}
-        placeholder={placeholder}
-        required
-      />
-      <datalist id={listId}>
-        {options.map((option) => (
-          <option key={`${listId}-${option.value}`} value={option.value} label={option.label} />
-        ))}
-      </datalist>
+      <div className={`searchable-select ${isOpen ? 'open' : ''}`}>
+        <input
+          className="text-input searchable-input"
+          value={value}
+          onChange={(event) => {
+            onChange(event.target.value);
+            setIsOpen(true);
+          }}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          placeholder={placeholder}
+          required={required}
+          autoComplete="off"
+        />
+        {isOpen ? (
+          <div className="searchable-menu">
+            {filteredOptions.length ? filteredOptions.map((option) => (
+              <button
+                key={`${label}-${option.value}`}
+                className="searchable-option"
+                type="button"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  handleSelect(option.value);
+                }}
+              >
+                <strong>{option.value}</strong>
+                {option.label ? <span>{option.label}</span> : null}
+              </button>
+            )) : (
+              <div className="searchable-empty">{emptyMessage}</div>
+            )}
+          </div>
+        ) : null}
+      </div>
     </Field>
   );
 }
@@ -284,12 +358,14 @@ export default function App() {
   const [overview, setOverview] = useState(null);
   const [tracksState, setTracksState] = useState({ items: [], total: 0, limit: TRACKS_PAGE_SIZE, offset: 0 });
   const [catalogOptions, setCatalogOptions] = useState({ genres: [], artists: [], albums: [] });
-  const [filters, setFilters] = useState({ search: '', artistId: '', albumId: '', genre: '', year: '' });
+  const [filterDrafts, setFilterDrafts] = useState({ search: '', artistName: '', albumTitle: '', genre: '', year: '' });
   const [page, setPage] = useState(0);
   const [isBootstrapping, setIsBootstrapping] = useState(false);
+  const [isTrackListFetching, setIsTrackListFetching] = useState(false);
   const [isTrackListLoading, setIsTrackListLoading] = useState(false);
   const [pageError, setPageError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const trackLoadingTimerRef = useRef(null);
 
   const [uploadForm, setUploadForm] = useState(emptyUploadForm);
   const [isUploading, setIsUploading] = useState(false);
@@ -314,27 +390,45 @@ export default function App() {
   const totalPages = Math.max(1, Math.ceil((tracksState.total || 0) / TRACKS_PAGE_SIZE));
   const currentPage = page + 1;
 
-  const selectedFilterArtistId = Number(filters.artistId) || null;
+  const selectedFilterArtist = useMemo(
+    () => findArtistByName(catalogOptions.artists, filterDrafts.artistName),
+    [catalogOptions.artists, filterDrafts.artistName]
+  );
+  const selectedFilterArtistId = selectedFilterArtist?.id ?? null;
   const filteredAlbumOptions = useMemo(() => {
     const albums = selectedFilterArtistId
       ? catalogOptions.albums.filter((album) => album.artistId === selectedFilterArtistId)
       : catalogOptions.albums;
     return albums;
   }, [catalogOptions.albums, selectedFilterArtistId]);
-
   const yearOptions = useMemo(
     () => [...new Set(catalogOptions.albums.map((album) => album.year))].sort((left, right) => right - left),
     [catalogOptions.albums]
   );
+  const selectedFilterAlbum = useMemo(
+    () => findAlbumByTitle(filteredAlbumOptions, filterDrafts.albumTitle, selectedFilterArtistId),
+    [filteredAlbumOptions, filterDrafts.albumTitle, selectedFilterArtistId]
+  );
+  const selectedFilterGenre = useMemo(
+    () => matchByName(catalogOptions.genres, 'name', filterDrafts.genre),
+    [catalogOptions.genres, filterDrafts.genre]
+  );
+  const activeFilters = useMemo(() => ({
+    search: filterDrafts.search,
+    artistId: selectedFilterArtistId ? String(selectedFilterArtistId) : '',
+    albumId: selectedFilterAlbum ? String(selectedFilterAlbum.id) : '',
+    genre: selectedFilterGenre?.name ?? '',
+    year: yearOptions.includes(Number(filterDrafts.year)) ? String(Number(filterDrafts.year)) : '',
+  }), [filterDrafts.search, filterDrafts.year, selectedFilterArtistId, selectedFilterAlbum, selectedFilterGenre, yearOptions]);
 
   const catalogTitle = useMemo(() => {
     if (tracksState.total === 0) {
       return 'Каталог · ничего не найдено';
     }
-    return filters.search.trim()
+    return filterDrafts.search.trim()
       ? `Каталог · найдено ${tracksState.total}`
       : `Каталог · ${tracksState.total} треков`;
-  }, [filters.search, tracksState.total]);
+  }, [filterDrafts.search, tracksState.total]);
 
   const artistDatalistOptions = useMemo(
     () => catalogOptions.artists.map((artist) => ({ value: artist.name, label: `${artist.name} · ${artist.trackCount} треков` })),
@@ -344,6 +438,18 @@ export default function App() {
   const genreDatalistOptions = useMemo(
     () => catalogOptions.genres.map((genre) => ({ value: genre.name, label: `${genre.name} · ${genre.trackCount} треков` })),
     [catalogOptions.genres]
+  );
+  const albumArtistSelectOptions = useMemo(
+    () => catalogOptions.artists.map((artist) => ({ value: artist.name, label: `${artist.trackCount} треков · ${artist.albumCount} альбомов` })),
+    [catalogOptions.artists]
+  );
+  const filterAlbumDatalistOptions = useMemo(
+    () => filteredAlbumOptions.map((album) => ({ value: album.title, label: `${album.artistName} · ${album.year}` })),
+    [filteredAlbumOptions]
+  );
+  const yearDatalistOptions = useMemo(
+    () => yearOptions.map((year) => ({ value: String(year), label: `Релизы ${year}` })),
+    [yearOptions]
   );
 
   const selectedUploadArtist = useMemo(
@@ -399,17 +505,28 @@ export default function App() {
   };
 
   const loadTracks = async (token, activeFilters, activePage) => {
-    setIsTrackListLoading(true);
+    setIsTrackListFetching(true);
+    if (trackLoadingTimerRef.current) {
+      clearTimeout(trackLoadingTimerRef.current);
+    }
+    trackLoadingTimerRef.current = setTimeout(() => {
+      setIsTrackListLoading(true);
+    }, 250);
     try {
       const query = buildTrackQuery(activeFilters, activePage);
       const data = await apiRequest(`/admin/tracks?${query}`, token);
       setTracksState(data);
     } finally {
+      if (trackLoadingTimerRef.current) {
+        clearTimeout(trackLoadingTimerRef.current);
+        trackLoadingTimerRef.current = null;
+      }
+      setIsTrackListFetching(false);
       setIsTrackListLoading(false);
     }
   };
 
-  const refreshAdminData = async (nextPage = page, nextFilters = filters) => {
+  const refreshAdminData = async (nextPage = page, nextFilters = activeFilters) => {
     await Promise.all([
       loadOverview(adminToken),
       loadOptions(adminToken),
@@ -434,19 +551,25 @@ export default function App() {
     if (!adminToken) return;
 
     const timeout = setTimeout(() => {
-      loadTracks(adminToken, filters, page).catch((error) => {
+      loadTracks(adminToken, activeFilters, page).catch((error) => {
         setPageError(error.message || 'Не удалось загрузить каталог');
       });
     }, 250);
 
     return () => clearTimeout(timeout);
-  }, [adminToken, filters, page]);
+  }, [adminToken, activeFilters, page]);
 
   useEffect(() => {
     if (!successMessage) return undefined;
     const timeout = setTimeout(() => setSuccessMessage(''), 3200);
     return () => clearTimeout(timeout);
   }, [successMessage]);
+
+  useEffect(() => () => {
+    if (trackLoadingTimerRef.current) {
+      clearTimeout(trackLoadingTimerRef.current);
+    }
+  }, []);
 
   const handleTokenSubmit = async (event) => {
     event.preventDefault();
@@ -477,11 +600,11 @@ export default function App() {
     setEditingGenre(null);
   };
 
-  const updateFilter = (key, value) => {
+  const updateFilterDraft = (key, value) => {
     setPage(0);
-    setFilters((prev) => {
-      if (key === 'artistId') {
-        return { ...prev, artistId: value, albumId: '' };
+    setFilterDrafts((prev) => {
+      if (key === 'artistName') {
+        return { ...prev, artistName: value, albumTitle: '' };
       }
       return { ...prev, [key]: value };
     });
@@ -489,7 +612,7 @@ export default function App() {
 
   const clearFilters = () => {
     setPage(0);
-    setFilters({ search: '', artistId: '', albumId: '', genre: '', year: '' });
+    setFilterDrafts({ search: '', artistName: '', albumTitle: '', genre: '', year: '' });
   };
 
   const setUploadValue = (key, value) => {
@@ -684,6 +807,7 @@ export default function App() {
     setAlbumForm({
       title: album.title,
       artistId: String(album.artistId),
+      artistName: album.artistName,
       year: album.year,
       gradient: album.gradient,
     });
@@ -696,12 +820,16 @@ export default function App() {
     setIsSavingAlbum(true);
     setPageError('');
     try {
+      const selectedArtist = findArtistByName(catalogOptions.artists, albumForm.artistName);
+      if (!selectedArtist) {
+        throw new Error('Выбери артиста из существующего каталога.');
+      }
       await apiRequest(`/admin/albums/${editingAlbum.id}`, adminToken, {
         method: 'PATCH',
         body: JSON.stringify({
           ...albumForm,
           title: albumForm.title.trim(),
-          artistId: Number(albumForm.artistId),
+          artistId: selectedArtist.id,
         }),
       });
       setEditingAlbum(null);
@@ -844,32 +972,32 @@ export default function App() {
             <Field label="Название трека" hint="Backend не даст создать дубликат у того же артиста.">
               <input className="text-input" value={uploadForm.title} onChange={(e) => setUploadValue('title', e.target.value)} required />
             </Field>
-            <CatalogField
+            <SearchableSelectField
               label="Артист"
               value={uploadForm.artistName}
               onChange={handleUploadArtistChange}
-              listId="artist-options"
               placeholder="Начни вводить имя артиста"
               hint="Можно выбрать существующего артиста или создать нового."
               options={artistDatalistOptions}
+              required
             />
-            <CatalogField
+            <SearchableSelectField
               label="Альбом"
               value={uploadForm.albumTitle}
               onChange={handleUploadAlbumChange}
-              listId="upload-album-options"
               placeholder={selectedUploadArtist ? `Альбомы ${selectedUploadArtist.name}` : 'Начни вводить название альбома'}
               hint="Список альбомов подстраивается под выбранного артиста."
               options={uploadAlbumOptions}
+              required
             />
-            <CatalogField
+            <SearchableSelectField
               label="Жанр"
               value={uploadForm.genreName}
               onChange={handleUploadGenreChange}
-              listId="genre-options"
               placeholder="Например, Synthwave"
               hint="Можно выбрать из существующих жанров или создать новый."
               options={genreDatalistOptions}
+              required
             />
             <Field label="Год альбома">
               <input className="text-input" type="number" min="1900" max="2100" value={uploadForm.year} onChange={(e) => setUploadValue('year', Number(e.target.value))} required />
@@ -939,57 +1067,63 @@ export default function App() {
             <input
               className="search-input"
               placeholder="Трек, артист, альбом, жанр..."
-              value={filters.search}
-              onChange={(event) => updateFilter('search', event.target.value)}
+              value={filterDrafts.search}
+              onChange={(event) => updateFilterDraft('search', event.target.value)}
             />
           </Field>
-          <Field label="Артист">
-            <select className="text-input" value={filters.artistId} onChange={(event) => updateFilter('artistId', event.target.value)}>
-              <option value="">Все артисты</option>
-              {catalogOptions.artists.map((artist) => (
-                <option key={artist.id} value={artist.id}>{artist.name}</option>
-              ))}
-            </select>
+          <SearchableSelectField
+            label="Артист"
+            value={filterDrafts.artistName}
+            onChange={(value) => updateFilterDraft('artistName', value)}
+            placeholder="Начни вводить артиста"
+            hint="Поиск по артистам из каталога."
+            options={artistDatalistOptions}
+            emptyMessage="Совпадающих артистов не найдено."
+          />
+          <SearchableSelectField
+            label="Альбом"
+            value={filterDrafts.albumTitle}
+            onChange={(value) => updateFilterDraft('albumTitle', value)}
+            placeholder={selectedFilterArtist ? `Альбомы ${selectedFilterArtist.name}` : 'Начни вводить альбом'}
+            hint="Если артист уже выбран, список альбомов сужается."
+            options={filterAlbumDatalistOptions}
+            emptyMessage="Совпадающих альбомов не найдено."
+          />
+          <SearchableSelectField
+            label="Жанр"
+            value={filterDrafts.genre}
+            onChange={(value) => updateFilterDraft('genre', value)}
+            placeholder="Начни вводить жанр"
+            hint="Поиск по названию жанра."
+            options={genreDatalistOptions}
+            emptyMessage="Совпадающих жанров не найдено."
+          />
+          <SearchableSelectField
+            label="Год"
+            value={filterDrafts.year}
+            onChange={(value) => updateFilterDraft('year', value)}
+            placeholder="Например, 2026"
+            hint="Поиск по годам релиза."
+            options={yearDatalistOptions}
+            emptyMessage="Совпадающих лет не найдено."
+          />
+          <Field label="Действие" hint="Быстро очистить все выбранные фильтры.">
+            <div className="filter-actions">
+              <button className="ghost-btn filter-reset-btn" type="button" onClick={clearFilters}>Сбросить фильтры</button>
+            </div>
           </Field>
-          <Field label="Альбом">
-            <select className="text-input" value={filters.albumId} onChange={(event) => updateFilter('albumId', event.target.value)}>
-              <option value="">Все альбомы</option>
-              {filteredAlbumOptions.map((album) => (
-                <option key={album.id} value={album.id}>{album.title} · {album.artistName}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Жанр">
-            <select className="text-input" value={filters.genre} onChange={(event) => updateFilter('genre', event.target.value)}>
-              <option value="">Все жанры</option>
-              {catalogOptions.genres.map((genre) => (
-                <option key={genre.id} value={genre.name}>{genre.name}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Год">
-            <select className="text-input" value={filters.year} onChange={(event) => updateFilter('year', event.target.value)}>
-              <option value="">Все годы</option>
-              {yearOptions.map((year) => (
-                <option key={year} value={year}>{year}</option>
-              ))}
-            </select>
-          </Field>
-          <div className="filter-actions">
-            <button className="ghost-btn" type="button" onClick={clearFilters}>Сбросить фильтры</button>
-          </div>
         </div>
 
         <div className="catalog-list">
-          {isTrackListLoading ? <p className="muted-copy">Подгружаем каталог...</p> : null}
-          {!isTrackListLoading && !tracks.length ? <p className="muted-copy">По текущему фильтру ничего не найдено.</p> : null}
-          {!isTrackListLoading && tracks.map((track) => (
+          {isTrackListLoading && !tracks.length ? <p className="muted-copy">Подгружаем каталог...</p> : null}
+          {!tracks.length && !isTrackListLoading ? <p className="muted-copy">По текущему фильтру ничего не найдено.</p> : null}
+          {tracks.map((track) => (
             <TrackCard key={track.id} track={track} onEdit={handleEditStart} onDelete={handleDeleteTrack} />
           ))}
         </div>
 
         <div className="pagination-bar">
-          <button className="ghost-btn" type="button" disabled={page === 0 || isTrackListLoading} onClick={() => setPage((prev) => Math.max(0, prev - 1))}>
+          <button className="ghost-btn" type="button" disabled={page === 0 || isTrackListFetching} onClick={() => setPage((prev) => Math.max(0, prev - 1))}>
             Назад
           </button>
           <span className="pagination-copy">
@@ -998,7 +1132,7 @@ export default function App() {
           <button
             className="ghost-btn"
             type="button"
-            disabled={currentPage >= totalPages || isTrackListLoading}
+            disabled={currentPage >= totalPages || isTrackListFetching}
             onClick={() => setPage((prev) => prev + 1)}
           >
             Вперёд
@@ -1023,7 +1157,7 @@ export default function App() {
                 subtitle={`${artist.followersCount} подписчиков`}
                 description={artist.bio || 'Био не заполнено.'}
                 coverUrl={artist.coverUrl}
-                badges={[`${artist.albumCount} альбомов`, `${artist.trackCount} треков`, `Градиент ${artist.gradient}`]}
+                badges={[`${artist.albumCount} альбомов`, `${artist.trackCount} треков`]}
                 onEdit={() => handleArtistEditStart(artist)}
                 onDelete={() => handleDeleteArtist(artist)}
                 deleteDisabled={artist.albumCount > 0 || artist.trackCount > 0}
@@ -1048,7 +1182,7 @@ export default function App() {
                 subtitle={`${album.artistName} · ${album.year}`}
                 description={album.trackCount ? 'Можно менять название, год, артиста и визуальный стиль.' : 'Пустой альбом можно удалить прямо из панели.'}
                 coverUrl={album.coverUrl}
-                badges={[`${album.trackCount} треков`, `Градиент ${album.gradient}`]}
+                badges={[`${album.trackCount} треков`]}
                 onEdit={() => handleAlbumEditStart(album)}
                 onDelete={() => handleDeleteAlbum(album)}
                 deleteDisabled={album.trackCount > 0}
@@ -1089,32 +1223,32 @@ export default function App() {
             <Field label="Название трека">
               <input className="text-input" value={editForm.title} onChange={(e) => setEditValue('title', e.target.value)} required />
             </Field>
-            <CatalogField
+            <SearchableSelectField
               label="Артист"
               value={editForm.artistName}
               onChange={handleEditArtistChange}
-              listId="artist-options-edit"
               placeholder="Выбери артиста"
               hint="Можно выбрать другого существующего артиста или создать нового."
               options={artistDatalistOptions}
+              required
             />
-            <CatalogField
+            <SearchableSelectField
               label="Альбом"
               value={editForm.albumTitle}
               onChange={handleEditAlbumChange}
-              listId="edit-album-options"
               placeholder="Выбери альбом"
               hint="Список фильтруется по выбранному артисту."
               options={editAlbumOptions}
+              required
             />
-            <CatalogField
+            <SearchableSelectField
               label="Жанр"
               value={editForm.genreName}
               onChange={handleEditGenreChange}
-              listId="genre-options-edit"
               placeholder="Выбери жанр"
               hint="Можно выбрать существующий жанр или ввести новый."
               options={genreDatalistOptions}
+              required
             />
             <Field label="Год альбома">
               <input className="text-input" type="number" min="1900" max="2100" value={editForm.year} onChange={(e) => setEditValue('year', Number(e.target.value))} required />
@@ -1141,9 +1275,6 @@ export default function App() {
             <Field label="Имя артиста">
               <input className="text-input" value={artistForm.name} onChange={(e) => setArtistForm((prev) => ({ ...prev, name: e.target.value }))} required />
             </Field>
-            <Field label="Подписчики">
-              <input className="text-input" type="number" min="0" value={artistForm.followersCount} onChange={(e) => setArtistForm((prev) => ({ ...prev, followersCount: Number(e.target.value) }))} required />
-            </Field>
             <Field label="Градиент">
               <input className="text-input" type="number" min="0" max="11" value={artistForm.gradient} onChange={(e) => setArtistForm((prev) => ({ ...prev, gradient: Number(e.target.value) }))} required />
             </Field>
@@ -1163,13 +1294,17 @@ export default function App() {
             <Field label="Название альбома">
               <input className="text-input" value={albumForm.title} onChange={(e) => setAlbumForm((prev) => ({ ...prev, title: e.target.value }))} required />
             </Field>
-            <Field label="Артист">
-              <select className="text-input" value={albumForm.artistId} onChange={(e) => setAlbumForm((prev) => ({ ...prev, artistId: e.target.value }))} required>
-                {catalogOptions.artists.map((artist) => (
-                  <option key={artist.id} value={artist.id}>{artist.name}</option>
-                ))}
-              </select>
-            </Field>
+            <SearchableSelectField
+              label="Артист"
+              value={albumForm.artistName}
+              onChange={(value) => setAlbumForm((prev) => ({ ...prev, artistName: value }))}
+              placeholder="Выбери артиста"
+              hint="Для переноса альбома выбери артиста из существующего каталога."
+              options={albumArtistSelectOptions}
+              required
+              allowCustom={false}
+              emptyMessage="Такого артиста нет в каталоге."
+            />
             <Field label="Год">
               <input className="text-input" type="number" min="1900" max="2100" value={albumForm.year} onChange={(e) => setAlbumForm((prev) => ({ ...prev, year: Number(e.target.value) }))} required />
             </Field>
