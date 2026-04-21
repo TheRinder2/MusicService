@@ -271,12 +271,12 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (!authToken || !currentTrack || historyTrackRef.current === currentTrack.id) return;
+    if (!authToken || !currentTrack || !isPlaying || historyTrackRef.current === currentTrack.id) return;
     historyTrackRef.current = currentTrack.id;
     api.addHistory(authToken, currentTrack.id)
-      .then((history) => setHistoryEntries(history))
+      .then(() => {})
       .catch(() => {});
-  }, [authToken, currentTrack]);
+  }, [authToken, currentTrack, isPlaying]);
 
   const toggleTheme = () => setTheme((value) => (value === 'dark' ? 'light' : 'dark'));
   const switchMainView = (view) => { setNavStack([{ view }]); setSearchQuery(''); };

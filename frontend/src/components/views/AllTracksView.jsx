@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import TrackRow from '../TrackRow';
 
 const SORT_OPTIONS = [
@@ -13,6 +13,10 @@ export default function AllTracksView({ currentTrack, isPlaying, onPlay, likedTr
 	const [sort, setSort] = useState('default');
 	const [genre, setGenre] = useState(filter?.genre ?? 'all');
 	const [search, setSearch] = useState('');
+
+	useEffect(() => {
+		setGenre(filter?.genre ?? 'all');
+	}, [filter?.genre]);
 
 	const genres = ['all', ...new Set(allTracks.map(t => t.genre))];
 
@@ -31,7 +35,7 @@ export default function AllTracksView({ currentTrack, isPlaying, onPlay, likedTr
 			default: break;
 		}
 		return result;
-	}, [sort, genre, search]);
+	}, [allTracks, sort, genre, search]);
 
 	return (
 		<div className="all-tracks-view">
