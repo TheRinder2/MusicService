@@ -311,6 +311,7 @@ export default function App() {
     if (themeSnapshotRef.current) return;
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     const debugEnabled = localStorage.getItem('bq-theme-debug') === '1';
+    const root = document.documentElement;
     const triggerRect = event?.currentTarget?.getBoundingClientRect?.();
     const x = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth - 56;
     const y = triggerRect ? triggerRect.top + triggerRect.height / 2 : 56;
@@ -343,6 +344,7 @@ export default function App() {
 
     const shell = appShellRef.current;
     if (shell) {
+      root.classList.add('theme-switching');
       const snapshot = shell.cloneNode(true);
       snapshot.classList.add('theme-snapshot-overlay');
       snapshot.setAttribute('aria-hidden', 'true');
@@ -358,6 +360,7 @@ export default function App() {
         if (themeSnapshotRef.current === snapshot) {
           themeSnapshotRef.current = null;
         }
+        root.classList.remove('theme-switching');
         snapshot.remove();
 
         if (debugEnabled) {

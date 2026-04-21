@@ -7,7 +7,7 @@
 /* ── Переменные тёмной темы (по умолчанию) ─────────────────────────────── */
 :root,
 [data-theme='dark'] {
-	--theme-transition-duration: 760ms;
+	--theme-transition-duration: 920ms;
 	--bg-base: #0A0918;
 	--bg-elevated: #12112A;
 	--bg-card: #1A1838;
@@ -232,7 +232,18 @@ input {
 }
 
 .theme-snapshot-overlay.ready {
-	animation: themeReveal var(--theme-transition-duration) cubic-bezier(0.16, 0.84, 0.24, 1) forwards;
+	animation: themeReveal var(--theme-transition-duration) cubic-bezier(0.12, 0.78, 0.2, 1) forwards;
+}
+
+html.theme-switching .app-shell * {
+	transition: none !important;
+	scroll-behavior: auto !important;
+}
+
+html.theme-switching .theme-snapshot-overlay * {
+	animation: none !important;
+	transition: none !important;
+	scroll-behavior: auto !important;
 }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
