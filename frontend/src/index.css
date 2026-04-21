@@ -7,6 +7,7 @@
 /* ── Переменные тёмной темы (по умолчанию) ─────────────────────────────── */
 :root,
 [data-theme='dark'] {
+	--theme-transition-duration: 760ms;
 	--bg-base: #0A0918;
 	--bg-elevated: #12112A;
 	--bg-card: #1A1838;
@@ -150,16 +151,22 @@ input {
 
 @keyframes themeReveal {
 	from {
-		clip-path: circle(0 at var(--theme-switch-x) var(--theme-switch-y));
+		--theme-hole-radius: -2px;
 	}
 
 	to {
-		clip-path: circle(var(--theme-switch-radius) at var(--theme-switch-x) var(--theme-switch-y));
+		--theme-hole-radius: var(--theme-switch-radius);
 	}
 }
 
+@property --theme-hole-radius {
+	syntax: '<length>';
+	inherits: false;
+	initial-value: -2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-	.theme-reveal-layer {
+	.theme-snapshot-overlay {
 		animation-duration: 1ms;
 	}
 }
@@ -191,18 +198,41 @@ input {
 	color: var(--text-primary);
 }
 
-.theme-reveal-layer {
+.theme-snapshot-overlay {
 	position: fixed;
 	inset: 0;
-	z-index: 999;
+	z-index: 9999;
 	pointer-events: none;
 	overflow: hidden;
-	animation: themeReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-	will-change: clip-path;
+	will-change: mask-image, -webkit-mask-image;
+	contain: strict;
+	backface-visibility: hidden;
+	transform: translateZ(0);
+	--theme-hole-radius: -2px;
+	-webkit-mask-image: radial-gradient(
+		circle at var(--theme-switch-x) var(--theme-switch-y),
+		transparent 0,
+		transparent var(--theme-hole-radius),
+		#000 calc(var(--theme-hole-radius) + 1px)
+	);
+	-webkit-mask-repeat: no-repeat;
+	mask-image: radial-gradient(
+		circle at var(--theme-switch-x) var(--theme-switch-y),
+		transparent 0,
+		transparent var(--theme-hole-radius),
+		#000 calc(var(--theme-hole-radius) + 1px)
+	);
+	mask-repeat: no-repeat;
 }
 
-.theme-reveal-shell {
-	box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.03);
+.theme-snapshot-overlay .queue-panel,
+.theme-snapshot-overlay .queue-overlay,
+.theme-snapshot-overlay .toast-container {
+	display: none !important;
+}
+
+.theme-snapshot-overlay.ready {
+	animation: themeReveal var(--theme-transition-duration) cubic-bezier(0.16, 0.84, 0.24, 1) forwards;
 }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */

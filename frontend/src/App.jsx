@@ -79,13 +79,30 @@ function mergeSearchResults(searchResults, playlists, query) {
 }
 
 
+function syncScrollPositions(sourceRoot, targetRoot) {
+  if (!sourceRoot || !targetRoot) return;
+  const selectors = ['.content-area', '.playlist-list', '.queue-list'];
+  selectors.forEach((selector) => {
+    const sourceNodes = sourceRoot.querySelectorAll(selector);
+    const targetNodes = targetRoot.querySelectorAll(selector);
+    const length = Math.min(sourceNodes.length, targetNodes.length);
+
+    for (let index = 0; index < length; index += 1) {
+      targetNodes[index].scrollTop = sourceNodes[index].scrollTop;
+      targetNodes[index].scrollLeft = sourceNodes[index].scrollLeft;
+    }
+  });
+}
+
+
 export default function App() {
   const audioRef = useRef(null);
+  const appShellRef = useRef(null);
   const historyTrackRef = useRef(null);
   const loadedTrackIdRef = useRef(null);
   const toastCounter = useRef(0);
   const themeDebugEnabledRef = useRef(false);
-  const themeTransitionTimeoutRef = useRef(null);
+  const themeSnapshotRef = useRef(null);
 
   const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
   const [navStack, setNavStack] = useState([{ view: 'home' }]);
@@ -95,7 +112,6 @@ export default function App() {
   const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
   const [showQueue, setShowQueue] = useState(false);
   const [toasts, setToasts] = useState([]);
-  const [themeTransition, setThemeTransition] = useState(null);
 
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('bq-token') ?? '');
   const [profile, setProfile] = useState(null);
@@ -135,8 +151,9 @@ export default function App() {
   }, [authToken]);
 
   useEffect(() => () => {
-    if (themeTransitionTimeoutRef.current) {
-      clearTimeout(themeTransitionTimeoutRef.current);
+    if (themeSnapshotRef.current) {
+      themeSnapshotRef.current.remove();
+      themeSnapshotRef.current = null;
     }
   }, []);
 
@@ -291,7 +308,7 @@ export default function App() {
   }, [authToken, currentTrack, isPlaying]);
 
   const toggleTheme = useCallback((event) => {
-    if (themeTransition) return;
+    if (themeSnapshotRef.current) return;
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     const debugEnabled = localStorage.getItem('bq-theme-debug') === '1';
     const triggerRect = event?.currentTarget?.getBoundingClientRect?.();
@@ -324,30 +341,50 @@ export default function App() {
       });
     }
 
-    if (debugEnabled) {
-      window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'overlay-start' };
-      console.log('[theme-transition] overlay start');
-    }
+    const shell = appShellRef.current;
+    if (shell) {
+      const snapshot = shell.cloneNode(true);
+      snapshot.classList.add('theme-snapshot-overlay');
+      snapshot.setAttribute('aria-hidden', 'true');
+      snapshot.style.setProperty('--theme-switch-x', `${x}px`);
+      snapshot.style.setProperty('--theme-switch-y', `${y}px`);
+      snapshot.style.setProperty('--theme-switch-radius', `${radius}px`);
+      document.body.appendChild(snapshot);
+      syncScrollPositions(shell, snapshot);
+      snapshot.getBoundingClientRect();
+      themeSnapshotRef.current = snapshot;
 
-    setThemeTransition({
-      fromTheme: theme,
-      toTheme: nextTheme,
-      x,
-      y,
-      radius,
-    });
+      snapshot.addEventListener('animationend', () => {
+        if (themeSnapshotRef.current === snapshot) {
+          themeSnapshotRef.current = null;
+        }
+        snapshot.remove();
 
-    themeTransitionTimeoutRef.current = setTimeout(() => {
-      setTheme(nextTheme);
-      setThemeTransition(null);
-      themeTransitionTimeoutRef.current = null;
+        if (debugEnabled) {
+          window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-finished' };
+          console.log('[theme-transition] snapshot finished');
+        }
+      }, { once: true });
 
       if (debugEnabled) {
-        window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'overlay-finished' };
-        console.log('[theme-transition] overlay finished');
+        window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-mounted' };
+        console.log('[theme-transition] snapshot mounted');
       }
-    }, 430);
-  }, [theme, themeTransition]);
+
+      requestAnimationFrame(() => {
+        setTheme(nextTheme);
+        snapshot.classList.add('ready');
+
+        if (debugEnabled) {
+          window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-start' };
+          console.log('[theme-transition] snapshot start');
+        }
+      });
+      return;
+    }
+
+    setTheme(nextTheme);
+  }, [theme]);
   const switchMainView = (view) => { setNavStack([{ view }]); setSearchQuery(''); };
   const navigate = useCallback((view, data = null) => setNavStack((prev) => [...prev, { view, data }]), []);
   const goBack = () => setNavStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
@@ -509,8 +546,8 @@ export default function App() {
   const profileActivity = mapActivity(historyEntries, allTracks);
   const enrichedSearchResults = mergeSearchResults(searchResults, playlists, searchQuery || '');
 
-  const renderAppShell = (renderTheme, shellClassName = '') => (
-    <div className={`app-shell${shellClassName ? ` ${shellClassName}` : ''}`} data-theme={renderTheme}>
+  const renderAppShell = (renderTheme) => (
+    <div className="app-shell" data-theme={renderTheme} ref={renderTheme === theme ? appShellRef : null}>
       <div className="app-layout">
         <Sidebar
           activeView={mainView}
@@ -697,19 +734,6 @@ export default function App() {
     <>
       <audio ref={audioRef} preload="metadata" />
       {renderAppShell(theme)}
-      {themeTransition && (
-        <div
-          className="theme-reveal-layer"
-          data-theme={themeTransition.toTheme}
-          style={{
-            '--theme-switch-x': `${themeTransition.x}px`,
-            '--theme-switch-y': `${themeTransition.y}px`,
-            '--theme-switch-radius': `${themeTransition.radius}px`,
-          }}
-        >
-          {renderAppShell(themeTransition.toTheme, 'theme-reveal-shell')}
-        </div>
-      )}
     </>
   );
 }
