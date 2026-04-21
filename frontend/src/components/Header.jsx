@@ -68,7 +68,7 @@ export default function Header({
 			<div className="header-right">
 				<button
 					className="theme-toggle"
-					onClick={onToggleTheme}
+					onClick={(event) => onToggleTheme?.(event)}
 					title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
 				>
 					<div className="theme-toggle-track">

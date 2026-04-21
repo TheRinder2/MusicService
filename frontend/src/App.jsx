@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import Player from './components/Player';
@@ -84,6 +84,8 @@ export default function App() {
   const historyTrackRef = useRef(null);
   const loadedTrackIdRef = useRef(null);
   const toastCounter = useRef(0);
+  const themeDebugEnabledRef = useRef(false);
+  const themeTransitionTimeoutRef = useRef(null);
 
   const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
   const [navStack, setNavStack] = useState([{ view: 'home' }]);
@@ -93,6 +95,7 @@ export default function App() {
   const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
   const [showQueue, setShowQueue] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [themeTransition, setThemeTransition] = useState(null);
 
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('bq-token') ?? '');
   const [profile, setProfile] = useState(null);
@@ -119,14 +122,23 @@ export default function App() {
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState('off');
 
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    themeDebugEnabledRef.current = localStorage.getItem('bq-theme-debug') === '1';
+    root.setAttribute('data-theme', theme);
+    root.setAttribute('data-theme-debug', themeDebugEnabledRef.current ? '1' : '0');
     localStorage.setItem('bq-theme', theme);
   }, [theme]);
 
   useEffect(() => {
     localStorage.setItem('bq-token', authToken);
   }, [authToken]);
+
+  useEffect(() => () => {
+    if (themeTransitionTimeoutRef.current) {
+      clearTimeout(themeTransitionTimeoutRef.current);
+    }
+  }, []);
 
   const currentNav = navStack[navStack.length - 1];
   const canGoBack = navStack.length > 1;
@@ -278,7 +290,64 @@ export default function App() {
       .catch(() => {});
   }, [authToken, currentTrack, isPlaying]);
 
-  const toggleTheme = () => setTheme((value) => (value === 'dark' ? 'light' : 'dark'));
+  const toggleTheme = useCallback((event) => {
+    if (themeTransition) return;
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    const debugEnabled = localStorage.getItem('bq-theme-debug') === '1';
+    const triggerRect = event?.currentTarget?.getBoundingClientRect?.();
+    const x = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth - 56;
+    const y = triggerRect ? triggerRect.top + triggerRect.height / 2 : 56;
+    const radius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    if (debugEnabled) {
+      window.__bqThemeDebug = {
+        stage: 'click',
+        currentTheme: theme,
+        nextTheme,
+        x,
+        y,
+        radius,
+        hasAPI: typeof document.startViewTransition === 'function',
+        reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false,
+      };
+      console.log('[theme-transition] click', {
+        currentTheme: theme,
+        nextTheme,
+        x,
+        y,
+        radius,
+        hasAPI: typeof document.startViewTransition === 'function',
+        reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false,
+      });
+    }
+
+    if (debugEnabled) {
+      window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'overlay-start' };
+      console.log('[theme-transition] overlay start');
+    }
+
+    setThemeTransition({
+      fromTheme: theme,
+      toTheme: nextTheme,
+      x,
+      y,
+      radius,
+    });
+
+    themeTransitionTimeoutRef.current = setTimeout(() => {
+      setTheme(nextTheme);
+      setThemeTransition(null);
+      themeTransitionTimeoutRef.current = null;
+
+      if (debugEnabled) {
+        window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'overlay-finished' };
+        console.log('[theme-transition] overlay finished');
+      }
+    }, 430);
+  }, [theme, themeTransition]);
   const switchMainView = (view) => { setNavStack([{ view }]); setSearchQuery(''); };
   const navigate = useCallback((view, data = null) => setNavStack((prev) => [...prev, { view, data }]), []);
   const goBack = () => setNavStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
@@ -440,6 +509,177 @@ export default function App() {
   const profileActivity = mapActivity(historyEntries, allTracks);
   const enrichedSearchResults = mergeSearchResults(searchResults, playlists, searchQuery || '');
 
+  const renderAppShell = (renderTheme, shellClassName = '') => (
+    <div className={`app-shell${shellClassName ? ` ${shellClassName}` : ''}`} data-theme={renderTheme}>
+      <div className="app-layout">
+        <Sidebar
+          activeView={mainView}
+          onViewChange={switchMainView}
+          playlists={playlists}
+          onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
+          onCreatePlaylist={() => setShowCreatePlaylist(true)}
+          currentTrack={currentTrack}
+        />
+
+        <div className={`main-area${showQueue ? ' queue-open' : ''}`}>
+          <Header
+            theme={renderTheme}
+            onToggleTheme={toggleTheme}
+            activeView={currentNav.view}
+            navData={currentNav.data}
+            onSearch={handleSearch}
+            canGoBack={canGoBack}
+            onGoBack={goBack}
+            onOpenProfile={() => navigate('profile')}
+          />
+
+          <main className="content-area">
+            {currentNav.view === 'home' && (
+              <HomeView
+                {...sharedProps}
+                topTracks={recommendations.length ? recommendations.slice(0, 8) : homeData.topTracks}
+                featuredAlbums={homeData.featuredAlbums}
+                genres={homeData.genres.length ? homeData.genres : genres}
+                recentlyPlayed={recentItems}
+              />
+            )}
+
+            {currentNav.view === 'search' && (
+              <SearchView
+                {...sharedProps}
+                query={searchQuery}
+                genres={genres}
+                artists={artists}
+                playlists={playlists}
+                searchResults={enrichedSearchResults}
+              />
+            )}
+
+            {currentNav.view === 'library' && (
+              <LibraryView
+                {...sharedProps}
+                playlists={playlists}
+                onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
+                onCreatePlaylist={() => setShowCreatePlaylist(true)}
+                albums={albums}
+                artists={artists}
+                allTracks={allTracks}
+              />
+            )}
+
+            {currentNav.view === 'profile' && (
+              <ProfileView
+                {...sharedProps}
+                playlists={playlists}
+                followedArtists={followedArtists}
+                onToggleFollow={toggleFollowArtist}
+                profile={profile}
+                allTracks={allTracks}
+                allArtists={artists}
+                recentActivity={profileActivity}
+              />
+            )}
+
+            {currentNav.view === 'playlist' && (
+              <PlaylistDetailView
+                {...sharedProps}
+                playlist={activePlaylist}
+                onRemoveTrack={removeTrackFromPlaylist}
+                onEditPlaylist={(playlist) => setEditingPlaylist(playlist)}
+                onAddTracks={(playlist) => setAddingTracksToPlaylist(playlist)}
+                allTracks={allTracks}
+              />
+            )}
+
+            {currentNav.view === 'album' && (
+              <AlbumDetailView
+                {...sharedProps}
+                album={currentNav.data}
+                allTracks={allTracks}
+                allArtists={artists}
+              />
+            )}
+
+            {currentNav.view === 'artist' && (
+              <ArtistDetailView
+                {...sharedProps}
+                artist={currentNav.data}
+                followedArtists={followedArtists}
+                onToggleFollow={toggleFollowArtist}
+                allTracks={allTracks}
+                allAlbums={albums}
+              />
+            )}
+
+            {currentNav.view === 'allTracks' && (
+              <AllTracksView
+                {...sharedProps}
+                filter={currentNav.data}
+                allTracks={allTracks}
+              />
+            )}
+          </main>
+        </div>
+
+        <QueuePanel
+          open={showQueue}
+          queue={queue}
+          currentTrack={currentTrack}
+          onClose={() => setShowQueue(false)}
+          onPlay={playTrack}
+        />
+
+        <Player
+          track={currentTrack}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((value) => !value)}
+          onPrev={playPrev}
+          onNext={playNext}
+          volume={volume}
+          onVolumeChange={setVolume}
+          progress={progress}
+          onProgressChange={onProgressChange}
+          isShuffle={isShuffle}
+          onToggleShuffle={() => setIsShuffle((value) => !value)}
+          repeatMode={repeatMode}
+          onToggleRepeat={toggleRepeat}
+          isLiked={likedTracks.has(currentTrack?.id)}
+          onToggleLike={() => toggleLike(currentTrack?.id)}
+          onToggleQueue={() => setShowQueue((value) => !value)}
+          queueOpen={showQueue}
+        />
+
+        {showCreatePlaylist && (
+          <CreatePlaylistModal
+            onClose={() => setShowCreatePlaylist(false)}
+            onCreate={createPlaylist}
+          />
+        )}
+
+        {editingPlaylist && (
+          <EditPlaylistModal
+            playlist={editingPlaylist}
+            onClose={() => setEditingPlaylist(null)}
+            onSave={(updates) => updatePlaylist(editingPlaylist.id, updates)}
+          />
+        )}
+
+        {addingTracksToPlaylist && (
+          <AddTracksPanel
+            playlist={playlists.find((playlist) => String(playlist.id) === String(addingTracksToPlaylist.id)) ?? addingTracksToPlaylist}
+            onClose={() => setAddingTracksToPlaylist(null)}
+            onAdd={(track) => addTrackToPlaylist(addingTracksToPlaylist.id, track)}
+            allTracks={allTracks}
+          />
+        )}
+
+        <div className="toast-container">
+          {toasts.map((toast) => <Toast key={toast.id} message={toast.message} type={toast.type} />)}
+        </div>
+      </div>
+    </div>
+  );
+
   if (isBootstrapping) {
     return <div className="empty-state"><p>Загружаем BeatQuest...</p></div>;
   }
@@ -454,173 +694,22 @@ export default function App() {
   }
 
   return (
-    <div className="app-layout">
+    <>
       <audio ref={audioRef} preload="metadata" />
-
-      <Sidebar
-        activeView={mainView}
-        onViewChange={switchMainView}
-        playlists={playlists}
-        onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
-        onCreatePlaylist={() => setShowCreatePlaylist(true)}
-        currentTrack={currentTrack}
-      />
-
-      <div className={`main-area${showQueue ? ' queue-open' : ''}`}>
-        <Header
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          activeView={currentNav.view}
-          navData={currentNav.data}
-          onSearch={handleSearch}
-          canGoBack={canGoBack}
-          onGoBack={goBack}
-          onOpenProfile={() => navigate('profile')}
-        />
-
-        <main className="content-area">
-          {currentNav.view === 'home' && (
-            <HomeView
-              {...sharedProps}
-              topTracks={recommendations.length ? recommendations.slice(0, 8) : homeData.topTracks}
-              featuredAlbums={homeData.featuredAlbums}
-              genres={homeData.genres.length ? homeData.genres : genres}
-              recentlyPlayed={recentItems}
-            />
-          )}
-
-          {currentNav.view === 'search' && (
-            <SearchView
-              {...sharedProps}
-              query={searchQuery}
-              genres={genres}
-              artists={artists}
-              playlists={playlists}
-              searchResults={enrichedSearchResults}
-            />
-          )}
-
-          {currentNav.view === 'library' && (
-            <LibraryView
-              {...sharedProps}
-              playlists={playlists}
-              onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
-              onCreatePlaylist={() => setShowCreatePlaylist(true)}
-              albums={albums}
-              artists={artists}
-              allTracks={allTracks}
-            />
-          )}
-
-          {currentNav.view === 'profile' && (
-            <ProfileView
-              {...sharedProps}
-              playlists={playlists}
-              followedArtists={followedArtists}
-              onToggleFollow={toggleFollowArtist}
-              profile={profile}
-              allTracks={allTracks}
-              allArtists={artists}
-              recentActivity={profileActivity}
-            />
-          )}
-
-          {currentNav.view === 'playlist' && (
-            <PlaylistDetailView
-              {...sharedProps}
-              playlist={activePlaylist}
-              onRemoveTrack={removeTrackFromPlaylist}
-              onEditPlaylist={(playlist) => setEditingPlaylist(playlist)}
-              onAddTracks={(playlist) => setAddingTracksToPlaylist(playlist)}
-              allTracks={allTracks}
-            />
-          )}
-
-          {currentNav.view === 'album' && (
-            <AlbumDetailView
-              {...sharedProps}
-              album={currentNav.data}
-              allTracks={allTracks}
-              allArtists={artists}
-            />
-          )}
-
-          {currentNav.view === 'artist' && (
-            <ArtistDetailView
-              {...sharedProps}
-              artist={currentNav.data}
-              followedArtists={followedArtists}
-              onToggleFollow={toggleFollowArtist}
-              allTracks={allTracks}
-              allAlbums={albums}
-            />
-          )}
-
-          {currentNav.view === 'allTracks' && (
-            <AllTracksView
-              {...sharedProps}
-              filter={currentNav.data}
-              allTracks={allTracks}
-            />
-          )}
-        </main>
-      </div>
-
-      <QueuePanel
-        open={showQueue}
-        queue={queue}
-        currentTrack={currentTrack}
-        onClose={() => setShowQueue(false)}
-        onPlay={playTrack}
-      />
-
-      <Player
-        track={currentTrack}
-        isPlaying={isPlaying}
-        onTogglePlay={() => setIsPlaying((value) => !value)}
-        onPrev={playPrev}
-        onNext={playNext}
-        volume={volume}
-        onVolumeChange={setVolume}
-        progress={progress}
-        onProgressChange={onProgressChange}
-        isShuffle={isShuffle}
-        onToggleShuffle={() => setIsShuffle((value) => !value)}
-        repeatMode={repeatMode}
-        onToggleRepeat={toggleRepeat}
-        isLiked={likedTracks.has(currentTrack?.id)}
-        onToggleLike={() => toggleLike(currentTrack?.id)}
-        onToggleQueue={() => setShowQueue((value) => !value)}
-        queueOpen={showQueue}
-      />
-
-      {showCreatePlaylist && (
-        <CreatePlaylistModal
-          onClose={() => setShowCreatePlaylist(false)}
-          onCreate={createPlaylist}
-        />
+      {renderAppShell(theme)}
+      {themeTransition && (
+        <div
+          className="theme-reveal-layer"
+          data-theme={themeTransition.toTheme}
+          style={{
+            '--theme-switch-x': `${themeTransition.x}px`,
+            '--theme-switch-y': `${themeTransition.y}px`,
+            '--theme-switch-radius': `${themeTransition.radius}px`,
+          }}
+        >
+          {renderAppShell(themeTransition.toTheme, 'theme-reveal-shell')}
+        </div>
       )}
-
-      {editingPlaylist && (
-        <EditPlaylistModal
-          playlist={editingPlaylist}
-          onClose={() => setEditingPlaylist(null)}
-          onSave={(updates) => updatePlaylist(editingPlaylist.id, updates)}
-        />
-      )}
-
-      {addingTracksToPlaylist && (
-        <AddTracksPanel
-          playlist={playlists.find((playlist) => String(playlist.id) === String(addingTracksToPlaylist.id)) ?? addingTracksToPlaylist}
-          onClose={() => setAddingTracksToPlaylist(null)}
-          onAdd={(track) => addTrackToPlaylist(addingTracksToPlaylist.id, track)}
-          allTracks={allTracks}
-        />
-      )}
-
-      <div className="toast-container">
-        {toasts.map((toast) => <Toast key={toast.id} message={toast.message} type={toast.type} />)}
-      </div>
-    </div>
+    </>
   );
 }
