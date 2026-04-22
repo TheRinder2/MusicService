@@ -18,7 +18,7 @@ src/
 ├── App.jsx                     # Корневой компонент, layout, стейт плеера
 ├── index.css                   # Вся дизайн-система (CSS-переменные, компоненты)
 ├── data/
-│   └── mockData.js             # Тестовые данные (треки, плейлисты, артисты)
+│   └── mockData.js             # Палитра градиентов для локальных обложек и плейлистов
 └── components/
     ├── Icons.jsx               # SVG-иконки (без внешних зависимостей)
     ├── AlbumArt.jsx            # Градиентные обложки
@@ -63,7 +63,7 @@ docker run -p 8080:80 frontend
 
 ```yaml
 frontend:
-  build: ./services/frontend   # ← папка с этим Dockerfile
+  build: ./frontend
   container_name: frontend
   ports:
     - "8080:80"
@@ -73,14 +73,12 @@ frontend:
 
 ## 🔌 Подключение к API
 
-Когда бэкенд будет готов, заменить mock-данные реальными вызовами в:
-- `src/data/mockData.js` → удалить / заменить
-- `src/components/views/HomeView.jsx` → добавить `useEffect` + `fetch`
-- `src/components/views/SearchView.jsx` → подключить поиск через API
-- `src/App.jsx` → переключить `onPlay` на реальные треки
+Frontend уже работает через API gateway и использует `VITE_API_URL` из Vite env.
+Из локальных данных в проекте осталась только палитра `src/data/mockData.js` для градиентов.
 
-Конфиг URL уже настроен в `window.API_CONFIG` (из старого `index.html`),
-либо использовать Vite env: `import.meta.env.VITE_API_URL`.
+Для локальной демонстрации приложение автоматически логинится под демо-пользователем:
+- email: `demo@beatquest.local`
+- password: `demo12345`
 
 ## 📦 Зависимости
 
