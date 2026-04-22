@@ -331,15 +331,6 @@ export default function App() {
         hasAPI: typeof document.startViewTransition === 'function',
         reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false,
       };
-      console.log('[theme-transition] click', {
-        currentTheme: theme,
-        nextTheme,
-        x,
-        y,
-        radius,
-        hasAPI: typeof document.startViewTransition === 'function',
-        reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false,
-      });
     }
 
     const shell = appShellRef.current;
@@ -365,13 +356,11 @@ export default function App() {
 
         if (debugEnabled) {
           window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-finished' };
-          console.log('[theme-transition] snapshot finished');
         }
       }, { once: true });
 
       if (debugEnabled) {
         window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-mounted' };
-        console.log('[theme-transition] snapshot mounted');
       }
 
       requestAnimationFrame(() => {
@@ -380,7 +369,6 @@ export default function App() {
 
         if (debugEnabled) {
           window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-start' };
-          console.log('[theme-transition] snapshot start');
         }
       });
       return;
