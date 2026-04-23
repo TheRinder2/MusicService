@@ -17,6 +17,19 @@ import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
 import { api, loginDemo } from './api/client';
 
+function getStoredVolume() {
+  const rawVolume = localStorage.getItem('bq-volume');
+  if (rawVolume === null) return 70;
+  const parsedVolume = Number(rawVolume);
+  if (!Number.isFinite(parsedVolume)) return 70;
+  return Math.min(100, Math.max(0, parsedVolume));
+}
+
+function isTypingTarget(target) {
+  if (!(target instanceof HTMLElement)) return false;
+  const tagName = target.tagName;
+  return target.isContentEditable || tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT' || tagName === 'BUTTON';
+}
 
 function buildPlaylistMap(playlists, tracks) {
   const tracksById = new Map(tracks.map((track) => [track.id, track]));
@@ -134,7 +147,7 @@ export default function App() {
   const [currentTrack, setCurrentTrack] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [volume, setVolume] = useState(70);
+  const [volume, setVolume] = useState(() => getStoredVolume());
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState('off');
 
@@ -149,6 +162,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('bq-token', authToken);
   }, [authToken]);
+
+  useEffect(() => {
+    localStorage.setItem('bq-volume', String(volume));
+  }, [volume]);
 
   useEffect(() => () => {
     if (themeSnapshotRef.current) {
@@ -253,7 +270,7 @@ export default function App() {
     return () => clearTimeout(timeout);
   }, [searchQuery, showToast]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!audioRef.current) return;
     audioRef.current.volume = volume / 100;
   }, [volume]);
@@ -514,6 +531,25 @@ export default function App() {
     setIsPlaying(true);
   }, [isShuffle, queue, queueIndex, repeatMode]);
 
+  const togglePlayback = useCallback(() => {
+    if (!currentTrack) return;
+    setIsPlaying((value) => !value);
+  }, [currentTrack]);
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.code !== 'Space') return;
+      if (event.repeat) return;
+      if (isTypingTarget(event.target)) return;
+
+      event.preventDefault();
+      togglePlayback();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [togglePlayback]);
+
   const toggleRepeat = () => setRepeatMode((mode) => (mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off'));
 
   const onProgressChange = (value) => {
@@ -660,7 +696,7 @@ export default function App() {
         <Player
           track={currentTrack}
           isPlaying={isPlaying}
-          onTogglePlay={() => setIsPlaying((value) => !value)}
+          onTogglePlay={togglePlayback}
           onPrev={playPrev}
           onNext={playNext}
           volume={volume}
@@ -723,7 +759,15 @@ export default function App() {
 
   return (
     <>
-      <audio ref={audioRef} preload="metadata" />
+      <audio
+        ref={(node) => {
+          audioRef.current = node;
+          if (node) {
+            node.volume = volume / 100;
+          }
+        }}
+        preload="metadata"
+      />
       {renderAppShell(theme)}
     </>
   );
