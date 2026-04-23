@@ -1,47 +1,50 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#181213" />
-    <title>BeatQuest Admin</title>
-    <style>
-      html,
-      body,
-      #root {
-        min-height: 100%;
-      }
 
-      html {
-        background: #151111;
-      }
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<meta name="theme-color" content="#181213" />
+	<title>BeatQuest Admin</title>
+	<style>
+		html,
+		body,
+		#root {
+			min-height: 100%;
+		}
 
-      body {
-        margin: 0;
-        position: relative;
-        background: #151111;
-      }
+		html {
+			background: #151111;
+		}
 
-      body::before {
-        content: "";
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: 0;
-        background:
-          radial-gradient(circle at top left, rgba(255, 143, 90, 0.22), transparent 28%),
-          radial-gradient(circle at top right, rgba(84, 160, 255, 0.16), transparent 24%),
-          linear-gradient(180deg, #181213, #100d0d 42%, #151111);
-      }
+		body {
+			margin: 0;
+			position: relative;
+			background: #151111;
+		}
 
-      #root {
-        position: relative;
-        z-index: 1;
-      }
-    </style>
-    <script type="module" src="/src/main.jsx"></script>
-  </head>
-  <body>
-    <div id="root"></div>
-  </body>
-  </html>
+		body::before {
+			content: "";
+			position: fixed;
+			inset: 0;
+			pointer-events: none;
+			z-index: 0;
+			background:
+				radial-gradient(circle at top left, rgba(255, 143, 90, 0.22), transparent 28%),
+				radial-gradient(circle at top right, rgba(84, 160, 255, 0.16), transparent 24%),
+				linear-gradient(180deg, #181213, #100d0d 42%, #151111);
+		}
+
+		#root {
+			position: relative;
+			z-index: 1;
+		}
+	</style>
+	<script type="module" src="/src/main.jsx"></script>
+</head>
+
+<body>
+	<div id="root"></div>
+</body>
+
+</html>

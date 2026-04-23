@@ -1,0 +1,18 @@
+# BeatQuest team notes:
+# - Prefer minimal, targeted edits.
+# - Do not rename files, folders, exports, routes, or APIs without a real need.
+# - Preserve existing project structure unless the task explicitly requires restructuring.
+# - When touching old files, avoid unrelated formatting churn.
+
+root = true
+
+[*]
+charset = utf-8
+indent_style = tab
+indent_size = 4
+tab_width = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false
