@@ -41,6 +41,10 @@ function isTypingTarget(target) {
 function getErrorMessage(error, fallback) {
 	if (!error) return fallback;
 	if (typeof error === 'string') return error;
+	if (Array.isArray(error?.payload?.detail)) {
+		const [firstIssue] = error.payload.detail;
+		if (firstIssue?.msg) return firstIssue.msg;
+	}
 	if (typeof error?.payload?.detail === 'string') return error.payload.detail;
 	if (typeof error?.payload?.message === 'string') return error.payload.message;
 	return error.message || fallback;
@@ -139,6 +143,7 @@ export default function App() {
 	const playlistsRef = useRef([]);
 	const likedTracksRef = useRef(new Set());
 	const followedArtistsRef = useRef(new Set());
+	const sessionUnavailableRef = useRef(false);
 
 	const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
 	const [navStack, setNavStack] = useState([{ view: 'home' }]);
@@ -304,11 +309,19 @@ export default function App() {
 	}, [hydrateAndSetPlaylists]);
 
 	const restoreSession = useCallback(async (tracksOverride = tracksRef.current) => {
-		const authResponse = await api.refresh();
-		setAuthToken(authResponse.accessToken);
-		setProfile(authResponse.user);
-		await loadPrivateData(authResponse.accessToken, { user: authResponse.user, tracks: tracksOverride });
-		return authResponse.accessToken;
+		try {
+			const authResponse = await api.refresh();
+			sessionUnavailableRef.current = false;
+			setAuthToken(authResponse.accessToken);
+			setProfile(authResponse.user);
+			await loadPrivateData(authResponse.accessToken, { user: authResponse.user, tracks: tracksOverride });
+			return authResponse.accessToken;
+		} catch (error) {
+			if (error?.status === 401) {
+				sessionUnavailableRef.current = true;
+			}
+			throw error;
+		}
 	}, [loadPrivateData]);
 
 	const runPendingAuthAction = useCallback(async (token) => {
@@ -323,6 +336,7 @@ export default function App() {
 	}, [showToast]);
 
 	const completeAuth = useCallback(async (authResponse, successMessage) => {
+		sessionUnavailableRef.current = false;
 		setAuthToken(authResponse.accessToken);
 		setProfile(authResponse.user);
 		await loadPrivateData(authResponse.accessToken, { user: authResponse.user });
@@ -339,6 +353,10 @@ export default function App() {
 		let token = authToken;
 
 		if (!token) {
+			if (sessionUnavailableRef.current) {
+				openAuthModal(screen, task, message);
+				return null;
+			}
 			try {
 				token = await restoreSession();
 			} catch {
@@ -372,6 +390,7 @@ export default function App() {
 			try {
 				await restoreSession(publicData.tracks);
 			} catch {
+				sessionUnavailableRef.current = true;
 				clearPrivateData();
 			}
 		} catch (error) {
@@ -540,6 +559,7 @@ export default function App() {
 		} catch {
 			// Локальный logout должен сработать даже если refresh-cookie уже истекла.
 		}
+		sessionUnavailableRef.current = true;
 		pendingAuthActionRef.current = null;
 		clearPrivateData();
 		setAuthScreen(null);
@@ -867,7 +887,6 @@ export default function App() {
 						onGoBack={goBack}
 						onOpenProfile={openProfile}
 						onOpenAuth={() => openAuthModal('login')}
-						onLogout={handleLogout}
 						isAuthenticated={isAuthenticated}
 						profile={profile}
 					/>
@@ -912,6 +931,7 @@ export default function App() {
 								playlists={playlists}
 								followedArtists={followedArtists}
 								onToggleFollow={toggleFollowArtist}
+								onLogout={handleLogout}
 								profile={profile}
 								allTracks={allTracks}
 								allArtists={artists}

@@ -126,6 +126,7 @@ export default function AuthModal({
 					value={loginEmail}
 					onChange={(event) => setLoginEmail(event.target.value)}
 					placeholder="listener@beatquest.local"
+					autoComplete="email"
 					autoFocus
 				/>
 			</div>
@@ -137,6 +138,7 @@ export default function AuthModal({
 					value={loginPassword}
 					onChange={(event) => setLoginPassword(event.target.value)}
 					placeholder="Минимум 8 символов"
+					autoComplete="current-password"
 				/>
 			</div>
 			{notice && <div className="auth-notice">{notice}</div>}
@@ -182,6 +184,7 @@ export default function AuthModal({
 					value={registerForm.displayName}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, displayName: event.target.value }))}
 					placeholder="Как вас показывать в профиле"
+					autoComplete="name"
 					autoFocus
 				/>
 			</div>
@@ -193,6 +196,7 @@ export default function AuthModal({
 					value={registerForm.username}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, username: event.target.value }))}
 					placeholder="beatquest_user"
+					autoComplete="username"
 				/>
 			</div>
 			<div className="modal-field">
@@ -203,6 +207,7 @@ export default function AuthModal({
 					value={registerForm.email}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, email: event.target.value }))}
 					placeholder="listener@beatquest.local"
+					autoComplete="email"
 				/>
 			</div>
 			<div className="modal-field">
@@ -213,6 +218,7 @@ export default function AuthModal({
 					value={registerForm.password}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, password: event.target.value }))}
 					placeholder="Надёжный пароль"
+					autoComplete="new-password"
 				/>
 			</div>
 			<div className="auth-links">
@@ -248,6 +254,7 @@ export default function AuthModal({
 					value={resetEmail}
 					onChange={(event) => setResetEmail(event.target.value)}
 					placeholder="listener@beatquest.local"
+					autoComplete="email"
 					autoFocus
 				/>
 			</div>
@@ -294,6 +301,7 @@ export default function AuthModal({
 					value={resetToken}
 					onChange={(event) => setResetToken(event.target.value)}
 					placeholder="Вставьте token из debug URL"
+					autoComplete="one-time-code"
 					autoFocus
 				/>
 			</div>
@@ -305,6 +313,7 @@ export default function AuthModal({
 					value={resetPassword}
 					onChange={(event) => setResetPassword(event.target.value)}
 					placeholder="Минимум 8 символов"
+					autoComplete="new-password"
 				/>
 			</div>
 			{notice && <div className="auth-notice">{notice}</div>}
@@ -328,7 +337,7 @@ export default function AuthModal({
 	);
 
 	return (
-		<div className="modal-overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>
+		<div className="modal-overlay">
 			<div className="modal-dialog auth-dialog">
 				<div className="modal-header">
 					<div className="auth-title-wrap">

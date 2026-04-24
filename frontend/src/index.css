@@ -2745,6 +2745,16 @@ html.theme-switching .theme-snapshot-overlay * {
 	flex-wrap: wrap;
 }
 
+.profile-hero-actions {
+	margin-top: 10px;
+	display: flex;
+}
+
+.profile-logout-btn {
+	padding-left: 18px;
+	padding-right: 18px;
+}
+
 .profile-hero-stats b {
 	color: var(--text-primary);
 	font-weight: 600;

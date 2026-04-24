@@ -27,7 +27,6 @@ export default function Header({
 	onGoBack,
 	onOpenProfile,
 	onOpenAuth,
-	onLogout,
 	isAuthenticated,
 	profile,
 }) {
@@ -90,20 +89,15 @@ export default function Header({
 				</button>
 
 				{isAuthenticated ? (
-					<>
-						<button className="auth-chip" onClick={onOpenProfile} title="Открыть профиль">
-							<div className="user-avatar">
-								<PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
-							</div>
-							<div className="auth-chip-copy">
-								<span className="auth-chip-label">{profile?.displayName ?? 'Профиль'}</span>
-								<span className="auth-chip-sub">{profile?.handle ?? '@listener'}</span>
-							</div>
-						</button>
-						<button className="auth-secondary-btn" onClick={onLogout}>
-							Выйти
-						</button>
-					</>
+					<button className="auth-chip" onClick={onOpenProfile} title="Открыть профиль">
+						<div className="user-avatar">
+							<PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
+						</div>
+						<div className="auth-chip-copy">
+							<span className="auth-chip-label">{profile?.displayName ?? 'Профиль'}</span>
+							<span className="auth-chip-sub">{profile?.handle ?? '@listener'}</span>
+						</div>
+					</button>
 				) : (
 					<button className="auth-primary-btn" onClick={onOpenAuth}>
 						<PersonIcon size={16} />
