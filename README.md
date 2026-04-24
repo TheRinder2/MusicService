@@ -122,6 +122,15 @@ MINIO_ENDPOINT=http://minio:9000
 MINIO_PUBLIC_BASE_URL=/media
 
 JWT_SECRET=beatquest-dev-secret
+ACCESS_TOKEN_TTL_MINUTES=15
+REFRESH_TOKEN_TTL_DAYS=30
+RESET_TOKEN_TTL_MINUTES=30
+AUTH_DEBUG_ENABLED=true
+COOKIE_SECURE=false
+COOKIE_DOMAIN=
+COOKIE_PATH=/api/users
+COOKIE_SAME_SITE=lax
+APP_BASE_URL=http://localhost
 DEMO_EMAIL=demo@beatquest.local
 DEMO_PASSWORD=demo12345
 MUSIC_ADMIN_TOKEN=beatquest-admin
@@ -136,7 +145,9 @@ VITE_API_URL=/api
 - email: `demo@beatquest.local`
 - пароль: `demo12345`
 
-Пользовательский frontend использует демо-аккаунт для локальной демонстрации.
+Для локальной разработки можно использовать обычный логин демо-пользователя или `POST /api/users/auth/dev-login`, если включён `AUTH_DEBUG_ENABLED=true`.
+
+Важно: перед релизом `AUTH_DEBUG_ENABLED` должен быть выключен, а debug-only сценарии входа и выдачи reset URL не должны быть доступны.
 
 ### Админ-панель
 
@@ -195,6 +206,12 @@ python scripts/seed_data.py
 - `GET /health`
 - `POST /auth/register`
 - `POST /auth/login`
+- `POST /auth/refresh`
+- `POST /auth/logout`
+- `POST /auth/logout-all`
+- `POST /auth/password-reset/request`
+- `POST /auth/password-reset/confirm`
+- `POST /auth/dev-login` — только при `AUTH_DEBUG_ENABLED=true`
 - `GET /me`
 - `GET /me/likes`
 - `POST /me/likes/{track_id}`
@@ -325,19 +342,32 @@ npm.cmd run build --prefix admin-panel
 docker compose up -d --build
 ```
 
+Пример быстрой проверки auth через gateway:
+
+```powershell
+curl.exe -X POST "http://localhost/api/users/auth/dev-login" `
+  -c cookies.txt
+
+curl.exe "http://localhost/api/users/auth/refresh" `
+  -b cookies.txt `
+  -c cookies.txt
+```
+
 ## Архитектурные компромиссы
 
 - рекомендации сделаны эвристическими, а не ML-based
 - gateway реализован на `Nginx` без отдельного API orchestration слоя
 - админ-панель вынесена в отдельный frontend, но не в отдельный backend-сервис
 - демонстрационные данные автоматически поднимаются сервисами при пустой базе
-- auth в пользовательской части пока упрощён и подходит для локального дипломного стенда
+- auth пока остаётся внутри `user-service`, а не вынесен в отдельный сервис
+- password reset пока без реальной отправки email: в debug-режиме backend может вернуть test-only reset URL
+- frontend ещё не переведён на полноценный refresh flow и экран логина, это следующий этап
 
 ## Что можно развивать дальше
 
 - добавить unit и integration tests для сервисов
 - вынести auth в отдельный сервис при дальнейшем дроблении системы
-- добавить refresh token и полноценный logout flow
+- перевести frontend на `credentials: include`, silent refresh и guarded auth UI
 - расширить admin API до batch-операций по нескольким трекам сразу
 - добавить observability: structured logs, metrics, tracing
 - сделать отдельный аудит действий админа
