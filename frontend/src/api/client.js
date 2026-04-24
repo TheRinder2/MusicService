@@ -1,37 +1,51 @@
 const API_URL = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 
 
-async function request(path, options = {}) {
-	const { headers: optionHeaders = {}, ...restOptions } = options;
-	const response = await fetch(`${API_URL}${path}`, {
-		...restOptions,
-		headers: {
-			"Content-Type": "application/json",
-			...optionHeaders,
-		},
-	});
-
-	if (!response.ok) {
-		const detail = await response.text();
-		throw new Error(detail || `Request failed: ${response.status}`);
+export class ApiError extends Error {
+	constructor(message, status, payload = null) {
+		super(message);
+		this.name = "ApiError";
+		this.status = status;
+		this.payload = payload;
 	}
-
-	if (response.status === 204) {
-		return null;
-	}
-
-	return response.json();
 }
 
 
-export async function loginDemo() {
-	return request("/users/auth/login", {
-		method: "POST",
-		body: JSON.stringify({
-			email: "demo@beatquest.local",
-			password: "demo12345",
-		}),
+async function readResponsePayload(response) {
+	const contentType = response.headers.get("content-type") || "";
+	if (response.status === 204) {
+		return null;
+	}
+	if (contentType.includes("application/json")) {
+		return response.json();
+	}
+	return response.text();
+}
+
+
+async function request(path, options = {}) {
+	const { headers: optionHeaders = {}, body, credentials = "include", ...restOptions } = options;
+	const headers = { ...optionHeaders };
+	if (body !== undefined && !headers["Content-Type"] && !headers["content-type"]) {
+		headers["Content-Type"] = "application/json";
+	}
+
+	const response = await fetch(`${API_URL}${path}`, {
+		...restOptions,
+		body,
+		credentials,
+		headers,
 	});
+	const payload = await readResponsePayload(response);
+
+	if (!response.ok) {
+		const message = typeof payload === "string"
+			? payload
+			: payload?.detail ?? payload?.message ?? `Request failed: ${response.status}`;
+		throw new ApiError(message, response.status, payload);
+	}
+
+	return payload;
 }
 
 
@@ -42,6 +56,29 @@ export function getAuthHeaders(token) {
 
 export const api = {
 	request,
+	login: (payload) =>
+		request("/users/auth/login", {
+			method: "POST",
+			body: JSON.stringify(payload),
+		}),
+	register: (payload) =>
+		request("/users/auth/register", {
+			method: "POST",
+			body: JSON.stringify(payload),
+		}),
+	refresh: () => request("/users/auth/refresh", { method: "POST" }),
+	logout: () => request("/users/auth/logout", { method: "POST" }),
+	passwordResetRequest: (payload) =>
+		request("/users/auth/password-reset/request", {
+			method: "POST",
+			body: JSON.stringify(payload),
+		}),
+	passwordResetConfirm: (payload) =>
+		request("/users/auth/password-reset/confirm", {
+			method: "POST",
+			body: JSON.stringify(payload),
+		}),
+	devLogin: () => request("/users/auth/dev-login", { method: "POST" }),
 	me: (token) => request("/users/me", { headers: getAuthHeaders(token) }),
 	likes: (token) => request("/users/me/likes", { headers: getAuthHeaders(token) }),
 	addLike: (token, trackId) => request(`/users/me/likes/${trackId}`, { method: "POST", headers: getAuthHeaders(token) }),

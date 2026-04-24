@@ -133,6 +133,7 @@ services:
       context: ./frontend
       args:
         VITE_API_URL: ${VITE_API_URL}
+        VITE_AUTH_DEBUG: ${AUTH_DEBUG_ENABLED}
     container_name: beatquest_frontend
     networks:
       - app-network

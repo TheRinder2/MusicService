@@ -2,7 +2,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0002_auth_sessions_and_password_reset"
+revision = "0002_auth_sessions_reset"
 down_revision = "0001_initial"
 branch_labels = None
 depends_on = None

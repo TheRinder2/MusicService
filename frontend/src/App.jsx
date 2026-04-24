@@ -15,760 +15,1060 @@ import EditPlaylistModal from './components/modals/EditPlaylistModal';
 import AddTracksPanel from './components/modals/AddTracksPanel';
 import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
-import { api, loginDemo } from './api/client';
+import AuthModal from './components/AuthModal';
+import { api } from './api/client';
+
+
+const AUTH_DEBUG_ENABLED = String(import.meta.env.VITE_AUTH_DEBUG || '').toLowerCase() === 'true';
+
 
 function getStoredVolume() {
-  const rawVolume = localStorage.getItem('bq-volume');
-  if (rawVolume === null) return 70;
-  const parsedVolume = Number(rawVolume);
-  if (!Number.isFinite(parsedVolume)) return 70;
-  return Math.min(100, Math.max(0, parsedVolume));
+	const rawVolume = localStorage.getItem('bq-volume');
+	if (rawVolume === null) return 70;
+	const parsedVolume = Number(rawVolume);
+	if (!Number.isFinite(parsedVolume)) return 70;
+	return Math.min(100, Math.max(0, parsedVolume));
 }
+
 
 function isTypingTarget(target) {
-  if (!(target instanceof HTMLElement)) return false;
-  const tagName = target.tagName;
-  return target.isContentEditable || tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT' || tagName === 'BUTTON';
+	if (!(target instanceof HTMLElement)) return false;
+	const tagName = target.tagName;
+	return target.isContentEditable || tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT' || tagName === 'BUTTON';
 }
 
+
+function getErrorMessage(error, fallback) {
+	if (!error) return fallback;
+	if (typeof error === 'string') return error;
+	if (typeof error?.payload?.detail === 'string') return error.payload.detail;
+	if (typeof error?.payload?.message === 'string') return error.payload.message;
+	return error.message || fallback;
+}
+
+
 function buildPlaylistMap(playlists, tracks) {
-  const tracksById = new Map(tracks.map((track) => [track.id, track]));
-  return playlists.map((playlist) => ({
-    ...playlist,
-    id: String(playlist.id),
-    tracks: (playlist.trackIds || []).map((trackId) => tracksById.get(trackId)).filter(Boolean),
-  }));
+	const tracksById = new Map(tracks.map((track) => [track.id, track]));
+	return playlists.map((playlist) => ({
+		...playlist,
+		id: String(playlist.id),
+		tracks: (playlist.trackIds || []).map((trackId) => tracksById.get(trackId)).filter(Boolean),
+	}));
 }
 
 
 function withAlbumTracks(albums, tracks) {
-  return albums.map((album) => ({
-    ...album,
-    tracks: tracks.filter((track) => track.albumId === album.id),
-  }));
+	return albums.map((album) => ({
+		...album,
+		tracks: tracks.filter((track) => track.albumId === album.id),
+	}));
 }
 
 
 function makeRecentItems(historyEntries, tracks, playlists, albums) {
-  const tracksById = new Map(tracks.map((track) => [track.id, track]));
-  const recentTracks = historyEntries
-    .map((entry) => tracksById.get(entry.trackId))
-    .filter(Boolean)
-    .slice(0, 4)
-    .map((track) => ({ type: 'track', data: track }));
+	const tracksById = new Map(tracks.map((track) => [track.id, track]));
+	const recentTracks = historyEntries
+		.map((entry) => tracksById.get(entry.trackId))
+		.filter(Boolean)
+		.slice(0, 4)
+		.map((track) => ({ type: 'track', data: track }));
 
-  const extraItems = [];
-  if (playlists[0]) extraItems.push({ type: 'playlist', data: playlists[0] });
-  if (albums[0]) extraItems.push({ type: 'album', data: albums[0] });
+	const extraItems = [];
+	if (recentTracks.length === 0 && tracks[0]) extraItems.push({ type: 'track', data: tracks[0] });
+	if (playlists[0]) extraItems.push({ type: 'playlist', data: playlists[0] });
+	if (albums[0]) extraItems.push({ type: 'album', data: albums[0] });
+	if (recentTracks.length === 0 && tracks[1]) extraItems.push({ type: 'track', data: tracks[1] });
 
-  return [...recentTracks, ...extraItems].slice(0, 6);
+	return [...recentTracks, ...extraItems].slice(0, 6);
 }
 
 
 function mapActivity(historyEntries, tracks) {
-  const tracksById = new Map(tracks.map((track) => [track.id, track]));
-  return historyEntries
-    .map((entry) => tracksById.get(entry.trackId))
-    .filter(Boolean)
-    .slice(0, 5)
-    .map((track, index) => ({
-      label: track.title,
-      sub: track.artist,
-      gradient: track.gradient,
-      coverUrl: track.coverUrl,
-      time: index === 0 ? 'Только что' : `${index + 1}ч назад`,
-    }));
+	const tracksById = new Map(tracks.map((track) => [track.id, track]));
+	return historyEntries
+		.map((entry) => tracksById.get(entry.trackId))
+		.filter(Boolean)
+		.slice(0, 5)
+		.map((track, index) => ({
+			label: track.title,
+			sub: track.artist,
+			gradient: track.gradient,
+			coverUrl: track.coverUrl,
+			time: index === 0 ? 'Только что' : `${index + 1}ч назад`,
+		}));
 }
 
 
 function mergeSearchResults(searchResults, playlists, query) {
-  const normalizedQuery = query.toLowerCase();
-  const playlistResults = playlists
-    .filter((playlist) => playlist.name.toLowerCase().includes(normalizedQuery) || (playlist.description ?? '').toLowerCase().includes(normalizedQuery));
-  return {
-    ...searchResults,
-    playlists: playlistResults,
-  };
+	const normalizedQuery = query.toLowerCase();
+	const playlistResults = playlists
+		.filter((playlist) => playlist.name.toLowerCase().includes(normalizedQuery) || (playlist.description ?? '').toLowerCase().includes(normalizedQuery));
+	return {
+		...searchResults,
+		playlists: playlistResults,
+	};
 }
 
 
 function syncScrollPositions(sourceRoot, targetRoot) {
-  if (!sourceRoot || !targetRoot) return;
-  const selectors = ['.content-area', '.playlist-list', '.queue-list'];
-  selectors.forEach((selector) => {
-    const sourceNodes = sourceRoot.querySelectorAll(selector);
-    const targetNodes = targetRoot.querySelectorAll(selector);
-    const length = Math.min(sourceNodes.length, targetNodes.length);
+	if (!sourceRoot || !targetRoot) return;
+	const selectors = ['.content-area', '.playlist-list', '.queue-list'];
+	selectors.forEach((selector) => {
+		const sourceNodes = sourceRoot.querySelectorAll(selector);
+		const targetNodes = targetRoot.querySelectorAll(selector);
+		const length = Math.min(sourceNodes.length, targetNodes.length);
 
-    for (let index = 0; index < length; index += 1) {
-      targetNodes[index].scrollTop = sourceNodes[index].scrollTop;
-      targetNodes[index].scrollLeft = sourceNodes[index].scrollLeft;
-    }
-  });
+		for (let index = 0; index < length; index += 1) {
+			targetNodes[index].scrollTop = sourceNodes[index].scrollTop;
+			targetNodes[index].scrollLeft = sourceNodes[index].scrollLeft;
+		}
+	});
 }
 
 
 export default function App() {
-  const audioRef = useRef(null);
-  const appShellRef = useRef(null);
-  const historyTrackRef = useRef(null);
-  const loadedTrackIdRef = useRef(null);
-  const toastCounter = useRef(0);
-  const themeDebugEnabledRef = useRef(false);
-  const themeSnapshotRef = useRef(null);
-
-  const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
-  const [navStack, setNavStack] = useState([{ view: 'home' }]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
-  const [editingPlaylist, setEditingPlaylist] = useState(null);
-  const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
-  const [showQueue, setShowQueue] = useState(false);
-  const [toasts, setToasts] = useState([]);
-
-  const [authToken, setAuthToken] = useState(() => localStorage.getItem('bq-token') ?? '');
-  const [profile, setProfile] = useState(null);
-  const [allTracks, setAllTracks] = useState([]);
-  const [albums, setAlbums] = useState([]);
-  const [artists, setArtists] = useState([]);
-  const [genres, setGenres] = useState([]);
-  const [homeData, setHomeData] = useState({ topTracks: [], featuredAlbums: [], genres: [], trendingArtists: [] });
-  const [playlists, setPlaylists] = useState([]);
-  const [historyEntries, setHistoryEntries] = useState([]);
-  const [followedArtists, setFollowedArtists] = useState(new Set());
-  const [likedTracks, setLikedTracks] = useState(new Set());
-  const [searchResults, setSearchResults] = useState({ tracks: [], albums: [], artists: [] });
-  const [recommendations, setRecommendations] = useState([]);
-  const [isBootstrapping, setIsBootstrapping] = useState(true);
-  const [bootstrapError, setBootstrapError] = useState('');
-
-  const [queue, setQueue] = useState([]);
-  const [queueIndex, setQueueIndex] = useState(0);
-  const [currentTrack, setCurrentTrack] = useState(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [volume, setVolume] = useState(() => getStoredVolume());
-  const [isShuffle, setIsShuffle] = useState(false);
-  const [repeatMode, setRepeatMode] = useState('off');
-
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    themeDebugEnabledRef.current = localStorage.getItem('bq-theme-debug') === '1';
-    root.setAttribute('data-theme', theme);
-    root.setAttribute('data-theme-debug', themeDebugEnabledRef.current ? '1' : '0');
-    localStorage.setItem('bq-theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
-    localStorage.setItem('bq-token', authToken);
-  }, [authToken]);
-
-  useEffect(() => {
-    localStorage.setItem('bq-volume', String(volume));
-  }, [volume]);
-
-  useEffect(() => () => {
-    if (themeSnapshotRef.current) {
-      themeSnapshotRef.current.remove();
-      themeSnapshotRef.current = null;
-    }
-  }, []);
-
-  const currentNav = navStack[navStack.length - 1];
-  const canGoBack = navStack.length > 1;
-  const mainView = navStack[0]?.view ?? 'home';
-
-  const showToast = useCallback((message, type = 'success') => {
-    const id = ++toastCounter.current;
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => setToasts((prev) => prev.filter((toast) => toast.id !== id)), 3000);
-  }, []);
-
-  const hydrateAndSetPlaylists = useCallback((playlistPayload, trackPayload) => {
-    setPlaylists(buildPlaylistMap(playlistPayload, trackPayload));
-  }, []);
-
-  const bootstrap = useCallback(async () => {
-    setIsBootstrapping(true);
-    setBootstrapError('');
-    try {
-      let token = authToken;
-      if (!token) {
-        const loginResponse = await loginDemo();
-        token = loginResponse.accessToken;
-        setAuthToken(token);
-      }
-
-      const [
-        me,
-        home,
-        tracks,
-        albumList,
-        artistList,
-        genreList,
-        likes,
-        history,
-        playlistList,
-        follows,
-      ] = await Promise.all([
-        api.me(token),
-        api.musicHome(),
-        api.tracks('limit=100&sort=popular'),
-        api.albums('limit=50'),
-        api.artists('limit=30'),
-        api.genres(),
-        api.likes(token),
-        api.history(token),
-        api.playlists(token),
-        api.follows(token),
-      ]);
-
-      const hydratedAlbums = withAlbumTracks(albumList, tracks);
-      const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, tracks);
-
-      setProfile(me);
-      setHomeData({ ...home, featuredAlbums: hydratedHomeAlbums });
-      setAllTracks(tracks);
-      setAlbums(hydratedAlbums);
-      setArtists(artistList);
-      setGenres(genreList);
-      setLikedTracks(new Set(likes.ids));
-      setHistoryEntries(history);
-      hydrateAndSetPlaylists(playlistList, tracks);
-      setFollowedArtists(new Set(follows.ids));
-      setQueue(tracks.slice(0, 15));
-      setCurrentTrack((prev) => prev ?? tracks[0] ?? null);
-
-      const recommendationResponse = await api.recommendations(me.id);
-      setRecommendations(recommendationResponse.recommendations ?? []);
-    } catch (error) {
-      setBootstrapError(error.message || 'Не удалось загрузить данные');
-    } finally {
-      setIsBootstrapping(false);
-    }
-  }, [authToken, hydrateAndSetPlaylists]);
-
-  useEffect(() => {
-    bootstrap();
-  }, [bootstrap]);
-
-  useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults({ tracks: [], albums: [], artists: [] });
-      return;
-    }
-
-    const timeout = setTimeout(async () => {
-      try {
-        const result = await api.search(searchQuery.trim());
-        setSearchResults(result);
-      } catch (error) {
-        showToast('Поиск временно недоступен', 'info');
-      }
-    }, 250);
-
-    return () => clearTimeout(timeout);
-  }, [searchQuery, showToast]);
-
-  useLayoutEffect(() => {
-    if (!audioRef.current) return;
-    audioRef.current.volume = volume / 100;
-  }, [volume]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !currentTrack?.audioUrl) return;
-    if (loadedTrackIdRef.current !== currentTrack.id) {
-      audio.src = currentTrack.audioUrl;
-      audio.load();
-      loadedTrackIdRef.current = currentTrack.id;
-    }
-    if (isPlaying) {
-      audio.play().catch(() => setIsPlaying(false));
-    } else {
-      audio.pause();
-    }
-  }, [currentTrack, isPlaying]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return undefined;
-
-    const handleTimeUpdate = () => setProgress(audio.currentTime || 0);
-    const handleLoadedMetadata = () => setProgress(audio.currentTime || 0);
-    const handleEnded = () => {
-      if (repeatMode === 'one') {
-        audio.currentTime = 0;
-        audio.play().catch(() => setIsPlaying(false));
-        return;
-      }
-      playNext();
-    };
-
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('ended', handleEnded);
-
-    return () => {
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('ended', handleEnded);
-    };
-  });
-
-  useEffect(() => {
-    if (!authToken || !currentTrack || !isPlaying || historyTrackRef.current === currentTrack.id) return;
-    historyTrackRef.current = currentTrack.id;
-    api.addHistory(authToken, currentTrack.id)
-      .then(() => {})
-      .catch(() => {});
-  }, [authToken, currentTrack, isPlaying]);
-
-  const toggleTheme = useCallback((event) => {
-    if (themeSnapshotRef.current) return;
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    const debugEnabled = localStorage.getItem('bq-theme-debug') === '1';
-    const root = document.documentElement;
-    const triggerRect = event?.currentTarget?.getBoundingClientRect?.();
-    const x = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth - 56;
-    const y = triggerRect ? triggerRect.top + triggerRect.height / 2 : 56;
-    const radius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y),
-    );
-
-    if (debugEnabled) {
-      window.__bqThemeDebug = {
-        stage: 'click',
-        currentTheme: theme,
-        nextTheme,
-        x,
-        y,
-        radius,
-        hasAPI: typeof document.startViewTransition === 'function',
-        reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false,
-      };
-    }
-
-    const shell = appShellRef.current;
-    if (shell) {
-      root.classList.add('theme-switching');
-      const snapshot = shell.cloneNode(true);
-      snapshot.classList.add('theme-snapshot-overlay');
-      snapshot.setAttribute('aria-hidden', 'true');
-      snapshot.style.setProperty('--theme-switch-x', `${x}px`);
-      snapshot.style.setProperty('--theme-switch-y', `${y}px`);
-      snapshot.style.setProperty('--theme-switch-radius', `${radius}px`);
-      document.body.appendChild(snapshot);
-      syncScrollPositions(shell, snapshot);
-      snapshot.getBoundingClientRect();
-      themeSnapshotRef.current = snapshot;
-
-      snapshot.addEventListener('animationend', () => {
-        if (themeSnapshotRef.current === snapshot) {
-          themeSnapshotRef.current = null;
-        }
-        root.classList.remove('theme-switching');
-        snapshot.remove();
-
-        if (debugEnabled) {
-          window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-finished' };
-        }
-      }, { once: true });
-
-      if (debugEnabled) {
-        window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-mounted' };
-      }
-
-      requestAnimationFrame(() => {
-        setTheme(nextTheme);
-        snapshot.classList.add('ready');
-
-        if (debugEnabled) {
-          window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-start' };
-        }
-      });
-      return;
-    }
-
-    setTheme(nextTheme);
-  }, [theme]);
-  const switchMainView = (view) => { setNavStack([{ view }]); setSearchQuery(''); };
-  const navigate = useCallback((view, data = null) => setNavStack((prev) => [...prev, { view, data }]), []);
-  const goBack = () => setNavStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-  const handleSearch = (query) => {
-    setSearchQuery(query);
-    if (query && currentNav.view !== 'search') setNavStack([{ view: 'search' }]);
-  };
-
-  const activePlaylist = currentNav.view === 'playlist'
-    ? playlists.find((playlist) => String(playlist.id) === String(currentNav.data?.id)) ?? currentNav.data
-    : null;
-
-  const createPlaylist = async (name, description, gradientIdx) => {
-    try {
-      const created = await api.createPlaylist(authToken, { name, description, gradient: gradientIdx });
-      const hydrated = buildPlaylistMap([...playlists, created], allTracks);
-      setPlaylists(hydrated);
-      showToast(`Плейлист «${name}» создан`);
-      setShowCreatePlaylist(false);
-      navigate('playlist', hydrated.find((playlist) => String(playlist.id) === String(created.id)));
-    } catch (error) {
-      showToast('Не удалось создать плейлист', 'info');
-    }
-  };
-
-  const updatePlaylist = async (playlistId, updates) => {
-    try {
-      const updated = await api.updatePlaylist(authToken, playlistId, updates);
-      const next = playlists.map((playlist) => (String(playlist.id) === String(playlistId) ? { ...playlist, ...buildPlaylistMap([updated], allTracks)[0] } : playlist));
-      setPlaylists(next);
-      setNavStack((prev) => prev.map((item) => (
-        item.view === 'playlist' && String(item.data?.id) === String(playlistId)
-          ? { ...item, data: next.find((playlist) => String(playlist.id) === String(playlistId)) }
-          : item
-      )));
-      showToast('Плейлист обновлён');
-      setEditingPlaylist(null);
-    } catch (error) {
-      showToast('Не удалось обновить плейлист', 'info');
-    }
-  };
-
-  const addTrackToPlaylist = async (playlistId, track) => {
-    try {
-      const updated = await api.addTrackToPlaylist(authToken, playlistId, track.id);
-      const next = playlists.map((playlist) => (String(playlist.id) === String(playlistId) ? buildPlaylistMap([updated], allTracks)[0] : playlist));
-      setPlaylists(next);
-      showToast(`Трек «${track.title}» добавлен`);
-    } catch (error) {
-      showToast('Не удалось добавить трек', 'info');
-    }
-  };
-
-  const removeTrackFromPlaylist = async (playlistId, trackId) => {
-    try {
-      const updated = await api.removeTrackFromPlaylist(authToken, playlistId, trackId);
-      const next = playlists.map((playlist) => (String(playlist.id) === String(playlistId) ? buildPlaylistMap([updated], allTracks)[0] : playlist));
-      setPlaylists(next);
-    } catch (error) {
-      showToast('Не удалось удалить трек', 'info');
-    }
-  };
-
-  const toggleFollowArtist = useCallback(async (artistId) => {
-    try {
-      const isFollowed = followedArtists.has(artistId);
-      const response = isFollowed ? await api.unfollowArtist(authToken, artistId) : await api.followArtist(authToken, artistId);
-      setFollowedArtists(new Set(response.ids));
-      showToast(isFollowed ? 'Подписка отменена' : 'Вы подписались на исполнителя', isFollowed ? 'info' : 'success');
-    } catch (error) {
-      showToast('Не удалось обновить подписку', 'info');
-    }
-  }, [authToken, followedArtists, showToast]);
-
-  const toggleLike = useCallback(async (trackId) => {
-    if (!trackId) return;
-    try {
-      const isLiked = likedTracks.has(trackId);
-      const response = isLiked ? await api.removeLike(authToken, trackId) : await api.addLike(authToken, trackId);
-      setLikedTracks(new Set(response.ids));
-      showToast(isLiked ? 'Убрано из избранного' : 'Добавлено в избранное', isLiked ? 'info' : 'success');
-    } catch (error) {
-      showToast('Не удалось обновить избранное', 'info');
-    }
-  }, [authToken, likedTracks, showToast]);
-
-  const playTrack = (track, newQueue = null) => {
-    if (!track) return;
-    if (newQueue) {
-      setQueue(newQueue);
-      setQueueIndex(Math.max(0, newQueue.findIndex((item) => item.id === track.id)));
-    } else if (queue.length === 0) {
-      setQueue(allTracks);
-      setQueueIndex(Math.max(0, allTracks.findIndex((item) => item.id === track.id)));
-    }
-
-    if (currentTrack?.id === track.id) {
-      setIsPlaying((value) => !value);
-      return;
-    }
-
-    setCurrentTrack(track);
-    setProgress(0);
-    setIsPlaying(true);
-  };
-
-  const playPrev = useCallback(() => {
-    if (!queue.length) return;
-    const audio = audioRef.current;
-    if ((audio?.currentTime || progress) > 3) {
-      if (audio) audio.currentTime = 0;
-      setProgress(0);
-      return;
-    }
-    const idx = isShuffle
-      ? Math.floor(Math.random() * queue.length)
-      : (queueIndex - 1 + queue.length) % queue.length;
-    setQueueIndex(idx);
-    setCurrentTrack(queue[idx]);
-    setProgress(0);
-    setIsPlaying(true);
-  }, [isShuffle, progress, queue, queueIndex]);
-
-  const playNext = useCallback(() => {
-    if (!queue.length) return;
-    if (repeatMode === 'off' && !isShuffle && queueIndex >= queue.length - 1) {
-      setIsPlaying(false);
-      return;
-    }
-    const idx = isShuffle
-      ? Math.floor(Math.random() * queue.length)
-      : (queueIndex + 1) % queue.length;
-    setQueueIndex(idx);
-    setCurrentTrack(queue[idx]);
-    setProgress(0);
-    setIsPlaying(true);
-  }, [isShuffle, queue, queueIndex, repeatMode]);
-
-  const togglePlayback = useCallback(() => {
-    if (!currentTrack) return;
-    setIsPlaying((value) => !value);
-  }, [currentTrack]);
-
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (event.code !== 'Space') return;
-      if (event.repeat) return;
-      if (isTypingTarget(event.target)) return;
-
-      event.preventDefault();
-      togglePlayback();
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [togglePlayback]);
-
-  const toggleRepeat = () => setRepeatMode((mode) => (mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off'));
-
-  const onProgressChange = (value) => {
-    const nextProgress = typeof value === 'function' ? value(progress) : value;
-    setProgress(nextProgress);
-    if (audioRef.current) {
-      audioRef.current.currentTime = nextProgress;
-    }
-  };
-
-  const sharedProps = {
-    currentTrack,
-    isPlaying,
-    onPlay: playTrack,
-    likedTracks,
-    onToggleLike: toggleLike,
-    onNavigate: navigate,
-  };
-
-  const recentItems = makeRecentItems(historyEntries, allTracks, playlists, albums);
-  const profileActivity = mapActivity(historyEntries, allTracks);
-  const enrichedSearchResults = mergeSearchResults(searchResults, playlists, searchQuery || '');
-
-  const renderAppShell = (renderTheme) => (
-    <div className="app-shell" data-theme={renderTheme} ref={renderTheme === theme ? appShellRef : null}>
-      <div className="app-layout">
-        <Sidebar
-          activeView={mainView}
-          onViewChange={switchMainView}
-          playlists={playlists}
-          onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
-          onCreatePlaylist={() => setShowCreatePlaylist(true)}
-          currentTrack={currentTrack}
-        />
-
-        <div className={`main-area${showQueue ? ' queue-open' : ''}`}>
-          <Header
-            theme={renderTheme}
-            onToggleTheme={toggleTheme}
-            activeView={currentNav.view}
-            navData={currentNav.data}
-            onSearch={handleSearch}
-            canGoBack={canGoBack}
-            onGoBack={goBack}
-            onOpenProfile={() => navigate('profile')}
-          />
-
-          <main className="content-area">
-            {currentNav.view === 'home' && (
-              <HomeView
-                {...sharedProps}
-                topTracks={recommendations.length ? recommendations.slice(0, 8) : homeData.topTracks}
-                featuredAlbums={homeData.featuredAlbums}
-                genres={homeData.genres.length ? homeData.genres : genres}
-                recentlyPlayed={recentItems}
-              />
-            )}
-
-            {currentNav.view === 'search' && (
-              <SearchView
-                {...sharedProps}
-                query={searchQuery}
-                genres={genres}
-                artists={artists}
-                playlists={playlists}
-                searchResults={enrichedSearchResults}
-              />
-            )}
-
-            {currentNav.view === 'library' && (
-              <LibraryView
-                {...sharedProps}
-                playlists={playlists}
-                onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
-                onCreatePlaylist={() => setShowCreatePlaylist(true)}
-                albums={albums}
-                artists={artists}
-                allTracks={allTracks}
-              />
-            )}
-
-            {currentNav.view === 'profile' && (
-              <ProfileView
-                {...sharedProps}
-                playlists={playlists}
-                followedArtists={followedArtists}
-                onToggleFollow={toggleFollowArtist}
-                profile={profile}
-                allTracks={allTracks}
-                allArtists={artists}
-                recentActivity={profileActivity}
-              />
-            )}
-
-            {currentNav.view === 'playlist' && (
-              <PlaylistDetailView
-                {...sharedProps}
-                playlist={activePlaylist}
-                onRemoveTrack={removeTrackFromPlaylist}
-                onEditPlaylist={(playlist) => setEditingPlaylist(playlist)}
-                onAddTracks={(playlist) => setAddingTracksToPlaylist(playlist)}
-                allTracks={allTracks}
-              />
-            )}
-
-            {currentNav.view === 'album' && (
-              <AlbumDetailView
-                {...sharedProps}
-                album={currentNav.data}
-                allTracks={allTracks}
-                allArtists={artists}
-              />
-            )}
-
-            {currentNav.view === 'artist' && (
-              <ArtistDetailView
-                {...sharedProps}
-                artist={currentNav.data}
-                followedArtists={followedArtists}
-                onToggleFollow={toggleFollowArtist}
-                allTracks={allTracks}
-                allAlbums={albums}
-              />
-            )}
-
-            {currentNav.view === 'allTracks' && (
-              <AllTracksView
-                {...sharedProps}
-                filter={currentNav.data}
-                allTracks={allTracks}
-              />
-            )}
-          </main>
-        </div>
-
-        <QueuePanel
-          open={showQueue}
-          queue={queue}
-          currentTrack={currentTrack}
-          onClose={() => setShowQueue(false)}
-          onPlay={playTrack}
-        />
-
-        <Player
-          track={currentTrack}
-          isPlaying={isPlaying}
-          onTogglePlay={togglePlayback}
-          onPrev={playPrev}
-          onNext={playNext}
-          volume={volume}
-          onVolumeChange={setVolume}
-          progress={progress}
-          onProgressChange={onProgressChange}
-          isShuffle={isShuffle}
-          onToggleShuffle={() => setIsShuffle((value) => !value)}
-          repeatMode={repeatMode}
-          onToggleRepeat={toggleRepeat}
-          isLiked={likedTracks.has(currentTrack?.id)}
-          onToggleLike={() => toggleLike(currentTrack?.id)}
-          onToggleQueue={() => setShowQueue((value) => !value)}
-          queueOpen={showQueue}
-        />
-
-        {showCreatePlaylist && (
-          <CreatePlaylistModal
-            onClose={() => setShowCreatePlaylist(false)}
-            onCreate={createPlaylist}
-          />
-        )}
-
-        {editingPlaylist && (
-          <EditPlaylistModal
-            playlist={editingPlaylist}
-            onClose={() => setEditingPlaylist(null)}
-            onSave={(updates) => updatePlaylist(editingPlaylist.id, updates)}
-          />
-        )}
-
-        {addingTracksToPlaylist && (
-          <AddTracksPanel
-            playlist={playlists.find((playlist) => String(playlist.id) === String(addingTracksToPlaylist.id)) ?? addingTracksToPlaylist}
-            onClose={() => setAddingTracksToPlaylist(null)}
-            onAdd={(track) => addTrackToPlaylist(addingTracksToPlaylist.id, track)}
-            allTracks={allTracks}
-          />
-        )}
-
-        <div className="toast-container">
-          {toasts.map((toast) => <Toast key={toast.id} message={toast.message} type={toast.type} />)}
-        </div>
-      </div>
-    </div>
-  );
-
-  if (isBootstrapping) {
-    return <div className="empty-state"><p>Загружаем BeatQuest...</p></div>;
-  }
-
-  if (bootstrapError) {
-    return (
-      <div className="empty-state">
-        <p>{bootstrapError}</p>
-        <button className="detail-play-btn" onClick={bootstrap}>Повторить</button>
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <audio
-        ref={(node) => {
-          audioRef.current = node;
-          if (node) {
-            node.volume = volume / 100;
-          }
-        }}
-        preload="metadata"
-      />
-      {renderAppShell(theme)}
-    </>
-  );
+	const audioRef = useRef(null);
+	const appShellRef = useRef(null);
+	const historyTrackRef = useRef(null);
+	const loadedTrackIdRef = useRef(null);
+	const toastCounter = useRef(0);
+	const themeDebugEnabledRef = useRef(false);
+	const themeSnapshotRef = useRef(null);
+	const pendingAuthActionRef = useRef(null);
+	const tracksRef = useRef([]);
+	const playlistsRef = useRef([]);
+	const likedTracksRef = useRef(new Set());
+	const followedArtistsRef = useRef(new Set());
+
+	const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
+	const [navStack, setNavStack] = useState([{ view: 'home' }]);
+	const [searchQuery, setSearchQuery] = useState('');
+	const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
+	const [editingPlaylist, setEditingPlaylist] = useState(null);
+	const [addingTracksToPlaylist, setAddingTracksToPlaylist] = useState(null);
+	const [showQueue, setShowQueue] = useState(false);
+	const [toasts, setToasts] = useState([]);
+	const [authScreen, setAuthScreen] = useState(null);
+	const [authPending, setAuthPending] = useState(false);
+	const [authError, setAuthError] = useState('');
+
+	const [authToken, setAuthToken] = useState('');
+	const [profile, setProfile] = useState(null);
+	const [allTracks, setAllTracks] = useState([]);
+	const [albums, setAlbums] = useState([]);
+	const [artists, setArtists] = useState([]);
+	const [genres, setGenres] = useState([]);
+	const [homeData, setHomeData] = useState({ topTracks: [], featuredAlbums: [], genres: [], trendingArtists: [] });
+	const [playlists, setPlaylists] = useState([]);
+	const [historyEntries, setHistoryEntries] = useState([]);
+	const [followedArtists, setFollowedArtists] = useState(new Set());
+	const [likedTracks, setLikedTracks] = useState(new Set());
+	const [searchResults, setSearchResults] = useState({ tracks: [], albums: [], artists: [] });
+	const [recommendations, setRecommendations] = useState([]);
+	const [isBootstrapping, setIsBootstrapping] = useState(true);
+	const [bootstrapError, setBootstrapError] = useState('');
+
+	const [queue, setQueue] = useState([]);
+	const [queueIndex, setQueueIndex] = useState(0);
+	const [currentTrack, setCurrentTrack] = useState(null);
+	const [isPlaying, setIsPlaying] = useState(false);
+	const [progress, setProgress] = useState(0);
+	const [volume, setVolume] = useState(() => getStoredVolume());
+	const [isShuffle, setIsShuffle] = useState(false);
+	const [repeatMode, setRepeatMode] = useState('off');
+
+	const isAuthenticated = Boolean(authToken && profile);
+	const currentNav = navStack[navStack.length - 1];
+	const canGoBack = navStack.length > 1;
+	const mainView = navStack[0]?.view ?? 'home';
+
+	useEffect(() => {
+		tracksRef.current = allTracks;
+	}, [allTracks]);
+
+	useEffect(() => {
+		playlistsRef.current = playlists;
+	}, [playlists]);
+
+	useEffect(() => {
+		likedTracksRef.current = likedTracks;
+	}, [likedTracks]);
+
+	useEffect(() => {
+		followedArtistsRef.current = followedArtists;
+	}, [followedArtists]);
+
+	useLayoutEffect(() => {
+		const root = document.documentElement;
+		themeDebugEnabledRef.current = localStorage.getItem('bq-theme-debug') === '1';
+		root.setAttribute('data-theme', theme);
+		root.setAttribute('data-theme-debug', themeDebugEnabledRef.current ? '1' : '0');
+		localStorage.setItem('bq-theme', theme);
+	}, [theme]);
+
+	useEffect(() => {
+		localStorage.setItem('bq-volume', String(volume));
+	}, [volume]);
+
+	useEffect(() => () => {
+		if (themeSnapshotRef.current) {
+			themeSnapshotRef.current.remove();
+			themeSnapshotRef.current = null;
+		}
+	}, []);
+
+	const showToast = useCallback((message, type = 'success') => {
+		const id = ++toastCounter.current;
+		setToasts((prev) => [...prev, { id, message, type }]);
+		setTimeout(() => setToasts((prev) => prev.filter((toast) => toast.id !== id)), 3000);
+	}, []);
+
+	const clearPrivateData = useCallback(() => {
+		setAuthToken('');
+		setProfile(null);
+		setPlaylists([]);
+		setHistoryEntries([]);
+		setFollowedArtists(new Set());
+		setLikedTracks(new Set());
+		setRecommendations([]);
+		setShowCreatePlaylist(false);
+		setEditingPlaylist(null);
+		setAddingTracksToPlaylist(null);
+	}, []);
+
+	const closeAuthModal = useCallback(() => {
+		pendingAuthActionRef.current = null;
+		setAuthScreen(null);
+		setAuthError('');
+	}, []);
+
+	const openAuthModal = useCallback((screen = 'login', pendingAction = null, message = '') => {
+		pendingAuthActionRef.current = pendingAction;
+		setAuthError('');
+		setAuthScreen(screen);
+		if (message) {
+			showToast(message, 'info');
+		}
+	}, [showToast]);
+
+	const hydrateAndSetPlaylists = useCallback((playlistPayload, trackPayload) => {
+		setPlaylists(buildPlaylistMap(playlistPayload, trackPayload));
+	}, []);
+
+	const loadPublicData = useCallback(async () => {
+		const [home, tracks, albumList, artistList, genreList] = await Promise.all([
+			api.musicHome(),
+			api.tracks('limit=100&sort=popular'),
+			api.albums('limit=50'),
+			api.artists('limit=30'),
+			api.genres(),
+		]);
+
+		const hydratedAlbums = withAlbumTracks(albumList, tracks);
+		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, tracks);
+
+		setHomeData({ ...home, featuredAlbums: hydratedHomeAlbums });
+		setAllTracks(tracks);
+		setAlbums(hydratedAlbums);
+		setArtists(artistList);
+		setGenres(genreList);
+		setQueue(tracks.slice(0, 15));
+		setCurrentTrack((prev) => {
+			if (!tracks.length) return null;
+			if (!prev) return tracks[0];
+			return tracks.find((track) => track.id === prev.id) ?? tracks[0];
+		});
+
+		return { tracks };
+	}, []);
+
+	const loadPrivateData = useCallback(async (token, options = {}) => {
+		const privateTracks = options.tracks ?? tracksRef.current;
+		const me = options.user ?? await api.me(token);
+		const [likes, history, playlistList, follows] = await Promise.all([
+			api.likes(token),
+			api.history(token),
+			api.playlists(token),
+			api.follows(token),
+		]);
+
+		setProfile(me);
+		setLikedTracks(new Set(likes.ids));
+		setHistoryEntries(history);
+		hydrateAndSetPlaylists(playlistList, privateTracks);
+		setFollowedArtists(new Set(follows.ids));
+
+		const recommendationResponse = await api.recommendations(me.id);
+		setRecommendations(recommendationResponse.recommendations ?? []);
+		return me;
+	}, [hydrateAndSetPlaylists]);
+
+	const restoreSession = useCallback(async (tracksOverride = tracksRef.current) => {
+		const authResponse = await api.refresh();
+		setAuthToken(authResponse.accessToken);
+		setProfile(authResponse.user);
+		await loadPrivateData(authResponse.accessToken, { user: authResponse.user, tracks: tracksOverride });
+		return authResponse.accessToken;
+	}, [loadPrivateData]);
+
+	const runPendingAuthAction = useCallback(async (token) => {
+		const pendingAction = pendingAuthActionRef.current;
+		pendingAuthActionRef.current = null;
+		if (!pendingAction) return;
+		try {
+			await pendingAction(token);
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось завершить действие после входа'), 'info');
+		}
+	}, [showToast]);
+
+	const completeAuth = useCallback(async (authResponse, successMessage) => {
+		setAuthToken(authResponse.accessToken);
+		setProfile(authResponse.user);
+		await loadPrivateData(authResponse.accessToken, { user: authResponse.user });
+		setAuthScreen(null);
+		setAuthError('');
+		if (successMessage) {
+			showToast(successMessage);
+		}
+		await runPendingAuthAction(authResponse.accessToken);
+	}, [loadPrivateData, runPendingAuthAction, showToast]);
+
+	const executeAuthed = useCallback(async (task, options = {}) => {
+		const { screen = 'login', message = 'Войдите, чтобы продолжить' } = options;
+		let token = authToken;
+
+		if (!token) {
+			try {
+				token = await restoreSession();
+			} catch {
+				openAuthModal(screen, task, message);
+				return null;
+			}
+		}
+
+		try {
+			return await task(token);
+		} catch (error) {
+			if (error?.status === 401) {
+				try {
+					token = await restoreSession();
+					return await task(token);
+				} catch {
+					clearPrivateData();
+					openAuthModal('login', task, message);
+					return null;
+				}
+			}
+			throw error;
+		}
+	}, [authToken, clearPrivateData, openAuthModal, restoreSession]);
+
+	const bootstrap = useCallback(async () => {
+		setIsBootstrapping(true);
+		setBootstrapError('');
+		try {
+			const publicData = await loadPublicData();
+			try {
+				await restoreSession(publicData.tracks);
+			} catch {
+				clearPrivateData();
+			}
+		} catch (error) {
+			clearPrivateData();
+			setBootstrapError(getErrorMessage(error, 'Не удалось загрузить данные'));
+		} finally {
+			setIsBootstrapping(false);
+		}
+	}, [clearPrivateData, loadPublicData, restoreSession]);
+
+	useEffect(() => {
+		bootstrap();
+	}, [bootstrap]);
+
+	useEffect(() => {
+		if (!searchQuery.trim()) {
+			setSearchResults({ tracks: [], albums: [], artists: [] });
+			return;
+		}
+
+		const timeout = setTimeout(async () => {
+			try {
+				const result = await api.search(searchQuery.trim());
+				setSearchResults(result);
+			} catch {
+				showToast('Поиск временно недоступен', 'info');
+			}
+		}, 250);
+
+		return () => clearTimeout(timeout);
+	}, [searchQuery, showToast]);
+
+	useLayoutEffect(() => {
+		if (!audioRef.current) return;
+		audioRef.current.volume = volume / 100;
+	}, [volume]);
+
+	useEffect(() => {
+		const audio = audioRef.current;
+		if (!audio || !currentTrack?.audioUrl) return;
+		if (loadedTrackIdRef.current !== currentTrack.id) {
+			audio.src = currentTrack.audioUrl;
+			audio.load();
+			loadedTrackIdRef.current = currentTrack.id;
+		}
+		if (isPlaying) {
+			audio.play().catch(() => setIsPlaying(false));
+		} else {
+			audio.pause();
+		}
+	}, [currentTrack, isPlaying]);
+
+	useEffect(() => {
+		const audio = audioRef.current;
+		if (!audio) return undefined;
+
+		const handleTimeUpdate = () => setProgress(audio.currentTime || 0);
+		const handleLoadedMetadata = () => setProgress(audio.currentTime || 0);
+		const handleEnded = () => {
+			if (repeatMode === 'one') {
+				audio.currentTime = 0;
+				audio.play().catch(() => setIsPlaying(false));
+				return;
+			}
+			playNext();
+		};
+
+		audio.addEventListener('timeupdate', handleTimeUpdate);
+		audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+		audio.addEventListener('ended', handleEnded);
+
+		return () => {
+			audio.removeEventListener('timeupdate', handleTimeUpdate);
+			audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+			audio.removeEventListener('ended', handleEnded);
+		};
+	});
+
+	useEffect(() => {
+		if (!authToken || !currentTrack || !isPlaying || historyTrackRef.current === currentTrack.id) return;
+		historyTrackRef.current = currentTrack.id;
+		api.addHistory(authToken, currentTrack.id).catch(() => {});
+	}, [authToken, currentTrack, isPlaying]);
+
+	const handleLogin = useCallback(async (payload) => {
+		setAuthPending(true);
+		setAuthError('');
+		try {
+			const response = await api.login(payload);
+			await completeAuth(response, 'Вы вошли в аккаунт');
+			return response;
+		} catch (error) {
+			const message = getErrorMessage(error, 'Не удалось войти');
+			setAuthError(message);
+			throw error;
+		} finally {
+			setAuthPending(false);
+		}
+	}, [completeAuth]);
+
+	const handleRegister = useCallback(async (payload) => {
+		setAuthPending(true);
+		setAuthError('');
+		try {
+			const response = await api.register(payload);
+			await completeAuth(response, 'Аккаунт создан');
+			return response;
+		} catch (error) {
+			const message = getErrorMessage(error, 'Не удалось создать аккаунт');
+			setAuthError(message);
+			throw error;
+		} finally {
+			setAuthPending(false);
+		}
+	}, [completeAuth]);
+
+	const handleRequestReset = useCallback(async (payload) => {
+		setAuthPending(true);
+		setAuthError('');
+		try {
+			return await api.passwordResetRequest(payload);
+		} catch (error) {
+			const message = getErrorMessage(error, 'Не удалось запросить сброс пароля');
+			setAuthError(message);
+			throw error;
+		} finally {
+			setAuthPending(false);
+		}
+	}, []);
+
+	const handleConfirmReset = useCallback(async (payload) => {
+		setAuthPending(true);
+		setAuthError('');
+		try {
+			const response = await api.passwordResetConfirm(payload);
+			showToast(response.message);
+			return response;
+		} catch (error) {
+			const message = getErrorMessage(error, 'Не удалось сменить пароль');
+			setAuthError(message);
+			throw error;
+		} finally {
+			setAuthPending(false);
+		}
+	}, [showToast]);
+
+	const handleDevLogin = useCallback(async () => {
+		setAuthPending(true);
+		setAuthError('');
+		try {
+			const response = await api.devLogin();
+			await completeAuth(response, 'Выполнен быстрый dev-вход');
+			return response;
+		} catch (error) {
+			const message = getErrorMessage(error, 'Dev-вход недоступен');
+			setAuthError(message);
+			throw error;
+		} finally {
+			setAuthPending(false);
+		}
+	}, [completeAuth]);
+
+	const handleLogout = useCallback(async () => {
+		try {
+			await api.logout();
+		} catch {
+			// Локальный logout должен сработать даже если refresh-cookie уже истекла.
+		}
+		pendingAuthActionRef.current = null;
+		clearPrivateData();
+		setAuthScreen(null);
+		setAuthError('');
+		setNavStack([{ view: 'home' }]);
+		showToast('Вы вышли из аккаунта', 'info');
+	}, [clearPrivateData, showToast]);
+
+	const toggleTheme = useCallback((event) => {
+		if (themeSnapshotRef.current) return;
+		const nextTheme = theme === 'dark' ? 'light' : 'dark';
+		const debugEnabled = localStorage.getItem('bq-theme-debug') === '1';
+		const root = document.documentElement;
+		const triggerRect = event?.currentTarget?.getBoundingClientRect?.();
+		const x = triggerRect ? triggerRect.left + triggerRect.width / 2 : window.innerWidth - 56;
+		const y = triggerRect ? triggerRect.top + triggerRect.height / 2 : 56;
+		const radius = Math.hypot(
+			Math.max(x, window.innerWidth - x),
+			Math.max(y, window.innerHeight - y),
+		);
+
+		if (debugEnabled) {
+			window.__bqThemeDebug = {
+				stage: 'click',
+				currentTheme: theme,
+				nextTheme,
+				x,
+				y,
+				radius,
+				hasAPI: typeof document.startViewTransition === 'function',
+				reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false,
+			};
+		}
+
+		const shell = appShellRef.current;
+		if (shell) {
+			root.classList.add('theme-switching');
+			const snapshot = shell.cloneNode(true);
+			snapshot.classList.add('theme-snapshot-overlay');
+			snapshot.setAttribute('aria-hidden', 'true');
+			snapshot.style.setProperty('--theme-switch-x', `${x}px`);
+			snapshot.style.setProperty('--theme-switch-y', `${y}px`);
+			snapshot.style.setProperty('--theme-switch-radius', `${radius}px`);
+			document.body.appendChild(snapshot);
+			syncScrollPositions(shell, snapshot);
+			snapshot.getBoundingClientRect();
+			themeSnapshotRef.current = snapshot;
+
+			snapshot.addEventListener('animationend', () => {
+				if (themeSnapshotRef.current === snapshot) {
+					themeSnapshotRef.current = null;
+				}
+				root.classList.remove('theme-switching');
+				snapshot.remove();
+
+				if (debugEnabled) {
+					window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-finished' };
+				}
+			}, { once: true });
+
+			if (debugEnabled) {
+				window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-mounted' };
+			}
+
+			requestAnimationFrame(() => {
+				setTheme(nextTheme);
+				snapshot.classList.add('ready');
+
+				if (debugEnabled) {
+					window.__bqThemeDebug = { ...window.__bqThemeDebug, stage: 'snapshot-start' };
+				}
+			});
+			return;
+		}
+
+		setTheme(nextTheme);
+	}, [theme]);
+
+	const switchMainView = (view) => {
+		setNavStack([{ view }]);
+		setSearchQuery('');
+	};
+
+	const navigate = useCallback((view, data = null) => setNavStack((prev) => [...prev, { view, data }]), []);
+	const goBack = () => setNavStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+
+	const handleSearch = (query) => {
+		setSearchQuery(query);
+		if (query && currentNav.view !== 'search') setNavStack([{ view: 'search' }]);
+	};
+
+	const openProfile = useCallback(async () => {
+		try {
+			await executeAuthed(async () => {
+				navigate('profile');
+			}, { message: 'Войдите, чтобы открыть профиль' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось открыть профиль'), 'info');
+		}
+	}, [executeAuthed, navigate, showToast]);
+
+	const requestCreatePlaylist = useCallback(async () => {
+		try {
+			await executeAuthed(async () => {
+				setShowCreatePlaylist(true);
+			}, { message: 'Войдите, чтобы создавать плейлисты' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось открыть создание плейлиста'), 'info');
+		}
+	}, [executeAuthed, showToast]);
+
+	const activePlaylist = currentNav.view === 'playlist'
+		? playlists.find((playlist) => String(playlist.id) === String(currentNav.data?.id)) ?? currentNav.data
+		: null;
+
+	const createPlaylist = async (name, description, gradientIdx) => {
+		try {
+			await executeAuthed(async (token) => {
+				const created = await api.createPlaylist(token, { name, description, gradient: gradientIdx });
+				const hydrated = buildPlaylistMap([...playlistsRef.current, created], tracksRef.current);
+				setPlaylists(hydrated);
+				showToast(`Плейлист «${name}» создан`);
+				setShowCreatePlaylist(false);
+				navigate('playlist', hydrated.find((playlist) => String(playlist.id) === String(created.id)));
+			}, { message: 'Войдите, чтобы создавать плейлисты' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось создать плейлист'), 'info');
+		}
+	};
+
+	const updatePlaylist = async (playlistId, updates) => {
+		try {
+			await executeAuthed(async (token) => {
+				const updated = await api.updatePlaylist(token, playlistId, updates);
+				const next = playlistsRef.current.map((playlist) => (
+					String(playlist.id) === String(playlistId)
+						? { ...playlist, ...buildPlaylistMap([updated], tracksRef.current)[0] }
+						: playlist
+				));
+				setPlaylists(next);
+				setNavStack((prev) => prev.map((item) => (
+					item.view === 'playlist' && String(item.data?.id) === String(playlistId)
+						? { ...item, data: next.find((playlist) => String(playlist.id) === String(playlistId)) }
+						: item
+				)));
+				showToast('Плейлист обновлён');
+				setEditingPlaylist(null);
+			}, { message: 'Войдите, чтобы редактировать плейлисты' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось обновить плейлист'), 'info');
+		}
+	};
+
+	const addTrackToPlaylist = async (playlistId, track) => {
+		try {
+			await executeAuthed(async (token) => {
+				const updated = await api.addTrackToPlaylist(token, playlistId, track.id);
+				const next = playlistsRef.current.map((playlist) => (
+					String(playlist.id) === String(playlistId) ? buildPlaylistMap([updated], tracksRef.current)[0] : playlist
+				));
+				setPlaylists(next);
+				showToast(`Трек «${track.title}» добавлен`);
+			}, { message: 'Войдите, чтобы изменять плейлисты' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось добавить трек'), 'info');
+		}
+	};
+
+	const removeTrackFromPlaylist = async (playlistId, trackId) => {
+		try {
+			await executeAuthed(async (token) => {
+				const updated = await api.removeTrackFromPlaylist(token, playlistId, trackId);
+				const next = playlistsRef.current.map((playlist) => (
+					String(playlist.id) === String(playlistId) ? buildPlaylistMap([updated], tracksRef.current)[0] : playlist
+				));
+				setPlaylists(next);
+			}, { message: 'Войдите, чтобы изменять плейлисты' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось удалить трек'), 'info');
+		}
+	};
+
+	const toggleFollowArtist = useCallback(async (artistId) => {
+		try {
+			await executeAuthed(async (token) => {
+				const isFollowed = followedArtistsRef.current.has(artistId);
+				const response = isFollowed ? await api.unfollowArtist(token, artistId) : await api.followArtist(token, artistId);
+				setFollowedArtists(new Set(response.ids));
+				showToast(isFollowed ? 'Подписка отменена' : 'Вы подписались на исполнителя', isFollowed ? 'info' : 'success');
+			}, { message: 'Войдите, чтобы подписываться на артистов' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось обновить подписку'), 'info');
+		}
+	}, [executeAuthed, showToast]);
+
+	const toggleLike = useCallback(async (trackId) => {
+		if (!trackId) return;
+		try {
+			await executeAuthed(async (token) => {
+				const isLiked = likedTracksRef.current.has(trackId);
+				const response = isLiked ? await api.removeLike(token, trackId) : await api.addLike(token, trackId);
+				setLikedTracks(new Set(response.ids));
+				showToast(isLiked ? 'Убрано из избранного' : 'Добавлено в избранное', isLiked ? 'info' : 'success');
+			}, { message: 'Войдите, чтобы сохранять любимые треки' });
+		} catch (error) {
+			showToast(getErrorMessage(error, 'Не удалось обновить избранное'), 'info');
+		}
+	}, [executeAuthed, showToast]);
+
+	const playTrack = (track, newQueue = null) => {
+		if (!track) return;
+		if (newQueue) {
+			setQueue(newQueue);
+			setQueueIndex(Math.max(0, newQueue.findIndex((item) => item.id === track.id)));
+		} else if (queue.length === 0) {
+			setQueue(allTracks);
+			setQueueIndex(Math.max(0, allTracks.findIndex((item) => item.id === track.id)));
+		}
+
+		if (currentTrack?.id === track.id) {
+			setIsPlaying((value) => !value);
+			return;
+		}
+
+		setCurrentTrack(track);
+		setProgress(0);
+		setIsPlaying(true);
+	};
+
+	const playPrev = useCallback(() => {
+		if (!queue.length) return;
+		const audio = audioRef.current;
+		if ((audio?.currentTime || progress) > 3) {
+			if (audio) audio.currentTime = 0;
+			setProgress(0);
+			return;
+		}
+		const idx = isShuffle
+			? Math.floor(Math.random() * queue.length)
+			: (queueIndex - 1 + queue.length) % queue.length;
+		setQueueIndex(idx);
+		setCurrentTrack(queue[idx]);
+		setProgress(0);
+		setIsPlaying(true);
+	}, [isShuffle, progress, queue, queueIndex]);
+
+	const playNext = useCallback(() => {
+		if (!queue.length) return;
+		if (repeatMode === 'off' && !isShuffle && queueIndex >= queue.length - 1) {
+			setIsPlaying(false);
+			return;
+		}
+		const idx = isShuffle
+			? Math.floor(Math.random() * queue.length)
+			: (queueIndex + 1) % queue.length;
+		setQueueIndex(idx);
+		setCurrentTrack(queue[idx]);
+		setProgress(0);
+		setIsPlaying(true);
+	}, [isShuffle, queue, queueIndex, repeatMode]);
+
+	const togglePlayback = useCallback(() => {
+		if (!currentTrack) return;
+		setIsPlaying((value) => !value);
+	}, [currentTrack]);
+
+	useEffect(() => {
+		const handleKeyDown = (event) => {
+			if (event.code !== 'Space') return;
+			if (event.repeat) return;
+			if (isTypingTarget(event.target)) return;
+
+			event.preventDefault();
+			togglePlayback();
+		};
+
+		window.addEventListener('keydown', handleKeyDown);
+		return () => window.removeEventListener('keydown', handleKeyDown);
+	}, [togglePlayback]);
+
+	const toggleRepeat = () => setRepeatMode((mode) => (mode === 'off' ? 'all' : mode === 'all' ? 'one' : 'off'));
+
+	const onProgressChange = (value) => {
+		const nextProgress = typeof value === 'function' ? value(progress) : value;
+		setProgress(nextProgress);
+		if (audioRef.current) {
+			audioRef.current.currentTime = nextProgress;
+		}
+	};
+
+	const sharedProps = {
+		currentTrack,
+		isPlaying,
+		onPlay: playTrack,
+		likedTracks,
+		onToggleLike: toggleLike,
+		onNavigate: navigate,
+		isAuthenticated,
+	};
+
+	const recentItems = makeRecentItems(historyEntries, allTracks, playlists, albums);
+	const profileActivity = mapActivity(historyEntries, allTracks);
+	const enrichedSearchResults = mergeSearchResults(searchResults, playlists, searchQuery || '');
+
+	const renderAppShell = (renderTheme) => (
+		<div className="app-shell" data-theme={renderTheme} ref={renderTheme === theme ? appShellRef : null}>
+			<div className="app-layout">
+				<Sidebar
+					activeView={mainView}
+					onViewChange={switchMainView}
+					playlists={playlists}
+					onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
+					onCreatePlaylist={requestCreatePlaylist}
+					currentTrack={currentTrack}
+				/>
+
+				<div className={`main-area${showQueue ? ' queue-open' : ''}`}>
+					<Header
+						theme={renderTheme}
+						onToggleTheme={toggleTheme}
+						activeView={currentNav.view}
+						navData={currentNav.data}
+						onSearch={handleSearch}
+						canGoBack={canGoBack}
+						onGoBack={goBack}
+						onOpenProfile={openProfile}
+						onOpenAuth={() => openAuthModal('login')}
+						onLogout={handleLogout}
+						isAuthenticated={isAuthenticated}
+						profile={profile}
+					/>
+
+					<main className="content-area">
+						{currentNav.view === 'home' && (
+							<HomeView
+								{...sharedProps}
+								topTracks={recommendations.length ? recommendations.slice(0, 8) : homeData.topTracks}
+								featuredAlbums={homeData.featuredAlbums}
+								genres={homeData.genres.length ? homeData.genres : genres}
+								recentlyPlayed={recentItems}
+							/>
+						)}
+
+						{currentNav.view === 'search' && (
+							<SearchView
+								{...sharedProps}
+								query={searchQuery}
+								genres={genres}
+								artists={artists}
+								playlists={playlists}
+								searchResults={enrichedSearchResults}
+							/>
+						)}
+
+						{currentNav.view === 'library' && (
+							<LibraryView
+								{...sharedProps}
+								playlists={playlists}
+								onOpenPlaylist={(playlist) => navigate('playlist', playlist)}
+								onCreatePlaylist={requestCreatePlaylist}
+								albums={albums}
+								artists={artists}
+								allTracks={allTracks}
+							/>
+						)}
+
+						{currentNav.view === 'profile' && isAuthenticated && (
+							<ProfileView
+								{...sharedProps}
+								playlists={playlists}
+								followedArtists={followedArtists}
+								onToggleFollow={toggleFollowArtist}
+								profile={profile}
+								allTracks={allTracks}
+								allArtists={artists}
+								recentActivity={profileActivity}
+							/>
+						)}
+
+						{currentNav.view === 'profile' && !isAuthenticated && (
+							<div className="empty-state">
+								<p>Войдите, чтобы увидеть профиль и библиотеку активности</p>
+								<button className="detail-play-btn" onClick={() => openAuthModal('login')}>
+									Открыть вход
+								</button>
+							</div>
+						)}
+
+						{currentNav.view === 'playlist' && (
+							<PlaylistDetailView
+								{...sharedProps}
+								playlist={activePlaylist}
+								onRemoveTrack={removeTrackFromPlaylist}
+								onEditPlaylist={(playlist) => setEditingPlaylist(playlist)}
+								onAddTracks={(playlist) => setAddingTracksToPlaylist(playlist)}
+								allTracks={allTracks}
+							/>
+						)}
+
+						{currentNav.view === 'album' && (
+							<AlbumDetailView
+								{...sharedProps}
+								album={currentNav.data}
+								allTracks={allTracks}
+								allArtists={artists}
+							/>
+						)}
+
+						{currentNav.view === 'artist' && (
+							<ArtistDetailView
+								{...sharedProps}
+								artist={currentNav.data}
+								followedArtists={followedArtists}
+								onToggleFollow={toggleFollowArtist}
+								allTracks={allTracks}
+								allAlbums={albums}
+							/>
+						)}
+
+						{currentNav.view === 'allTracks' && (
+							<AllTracksView
+								{...sharedProps}
+								filter={currentNav.data}
+								allTracks={allTracks}
+							/>
+						)}
+					</main>
+				</div>
+
+				<QueuePanel
+					open={showQueue}
+					queue={queue}
+					currentTrack={currentTrack}
+					onClose={() => setShowQueue(false)}
+					onPlay={playTrack}
+				/>
+
+				<Player
+					track={currentTrack}
+					isPlaying={isPlaying}
+					onTogglePlay={togglePlayback}
+					onPrev={playPrev}
+					onNext={playNext}
+					volume={volume}
+					onVolumeChange={setVolume}
+					progress={progress}
+					onProgressChange={onProgressChange}
+					isShuffle={isShuffle}
+					onToggleShuffle={() => setIsShuffle((value) => !value)}
+					repeatMode={repeatMode}
+					onToggleRepeat={toggleRepeat}
+					isLiked={likedTracks.has(currentTrack?.id)}
+					onToggleLike={() => toggleLike(currentTrack?.id)}
+					onToggleQueue={() => setShowQueue((value) => !value)}
+					queueOpen={showQueue}
+				/>
+
+				{showCreatePlaylist && (
+					<CreatePlaylistModal
+						onClose={() => setShowCreatePlaylist(false)}
+						onCreate={createPlaylist}
+					/>
+				)}
+
+				{editingPlaylist && (
+					<EditPlaylistModal
+						playlist={editingPlaylist}
+						onClose={() => setEditingPlaylist(null)}
+						onSave={(updates) => updatePlaylist(editingPlaylist.id, updates)}
+					/>
+				)}
+
+				{addingTracksToPlaylist && (
+					<AddTracksPanel
+						playlist={playlists.find((playlist) => String(playlist.id) === String(addingTracksToPlaylist.id)) ?? addingTracksToPlaylist}
+						onClose={() => setAddingTracksToPlaylist(null)}
+						onAdd={(track) => addTrackToPlaylist(addingTracksToPlaylist.id, track)}
+						allTracks={allTracks}
+					/>
+				)}
+
+				{authScreen && (
+					<AuthModal
+						screen={authScreen}
+						onClose={closeAuthModal}
+						onScreenChange={setAuthScreen}
+						onLogin={handleLogin}
+						onRegister={handleRegister}
+						onRequestReset={handleRequestReset}
+						onConfirmReset={handleConfirmReset}
+						onDevLogin={handleDevLogin}
+						busy={authPending}
+						error={authError}
+						debugEnabled={AUTH_DEBUG_ENABLED}
+					/>
+				)}
+
+				<div className="toast-container">
+					{toasts.map((toast) => <Toast key={toast.id} message={toast.message} type={toast.type} />)}
+				</div>
+			</div>
+		</div>
+	);
+
+	if (isBootstrapping) {
+		return <div className="empty-state"><p>Загружаем BeatQuest...</p></div>;
+	}
+
+	if (bootstrapError) {
+		return (
+			<div className="empty-state">
+				<p>{bootstrapError}</p>
+				<button className="detail-play-btn" onClick={bootstrap}>Повторить</button>
+			</div>
+		);
+	}
+
+	return (
+		<>
+			<audio
+				ref={(node) => {
+					audioRef.current = node;
+					if (node) {
+						node.volume = volume / 100;
+					}
+				}}
+				preload="metadata"
+			/>
+			{renderAppShell(theme)}
+		</>
+	);
 }
