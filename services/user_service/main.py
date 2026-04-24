@@ -60,6 +60,7 @@ from security import (
 from seed import ensure_seed_data
 
 
+# Auth endpoints and user-library endpoints live together here while auth stays inside user-service.
 PASSWORD_RESET_MESSAGE = "If the account exists, a password reset link has been generated"
 
 
@@ -114,6 +115,7 @@ def revoke_all_user_sessions(db: Session, user_id: int) -> None:
     )
 
 
+# Registration/login/dev-login all converge on the same session-issuing path.
 def create_auth_session(db: Session, user: User, request: Request) -> tuple[str, TokenResponse, AuthSession]:
     refresh_expires_at = now_utc() + timedelta(days=settings.refresh_token_ttl_days)
     session_id = generate_token_id()
@@ -197,6 +199,7 @@ def get_or_create_demo_user(db: Session) -> User:
     return user
 
 
+# Dev login is intentionally guarded by an env flag and must stay disabled for production.
 def require_debug_auth_enabled() -> None:
     # TODO: Keep AUTH_DEBUG_ENABLED disabled in production before release.
     if not settings.auth_debug_enabled:

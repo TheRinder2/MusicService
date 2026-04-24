@@ -3,6 +3,7 @@
 # - Do not rename files, folders, exports, routes, or APIs without a real need.
 # - Preserve existing project structure unless the task explicitly requires restructuring.
 # - When touching old files, avoid unrelated formatting churn.
+# - Add brief file/module comments when behavior is not obvious, so another developer can quickly understand responsibility and critical flows.
 
 root = true
 

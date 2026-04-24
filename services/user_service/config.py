@@ -1,6 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# Runtime configuration for the whole user-service, including auth/session defaults.
 class Settings(BaseSettings):
     app_name: str = "BeatQuest User Service"
     port: int = 8002

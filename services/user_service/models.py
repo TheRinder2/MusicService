@@ -6,6 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
 
+# Core user domain entities plus auth-session/reset tables that back token rotation.
 class User(Base):
     __tablename__ = "users"
 

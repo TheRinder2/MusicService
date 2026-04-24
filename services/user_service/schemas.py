@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+# API payloads stay in one place so backend and frontend contracts evolve together.
 class RegisterRequest(BaseModel):
     username: str
     email: str

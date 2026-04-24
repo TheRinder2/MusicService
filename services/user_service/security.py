@@ -15,6 +15,7 @@ from database import get_db
 from models import User
 
 
+# Security helpers cover password checks, JWT creation, refresh cookies, and simple auth throttling.
 TOKEN_TYPE_ACCESS = "access"
 TOKEN_TYPE_REFRESH = "refresh"
 PASSWORD_RESET_URL_PATH = "/reset-password"
@@ -110,6 +111,7 @@ def decode_token(token: str, *, expected_type: str) -> dict:
     return payload
 
 
+# Private API endpoints depend on a short-lived access token only.
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
