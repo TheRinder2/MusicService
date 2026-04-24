@@ -8,7 +8,19 @@ class Settings(BaseSettings):
     allowed_origins: str = "*"
     jwt_secret: str = "beatquest-dev-secret"
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 24 * 7
+    access_token_ttl_minutes: int = 15
+    refresh_token_ttl_days: int = 30
+    reset_token_ttl_minutes: int = 30
+    password_min_length: int = 8
+    auth_rate_limit_window_seconds: int = 60
+    auth_rate_limit_max_attempts: int = 5
+    auth_debug_enabled: bool = False
+    refresh_cookie_name: str = "beatquest_refresh_token"
+    cookie_secure: bool = False
+    cookie_domain: str | None = None
+    cookie_path: str = "/api/users"
+    cookie_same_site: str = "lax"
+    app_base_url: str = "http://localhost"
     demo_email: str = "demo@beatquest.local"
     demo_password: str = "demo12345"
 
