@@ -266,9 +266,9 @@ export default function AuthModal({
 					<button
 						type="button"
 						className="auth-link-btn"
-						onClick={() => onScreenChange('resetConfirm')}
+						onClick={() => window.location.assign(debugResetUrl)}
 					>
-						Перейти к вводу нового пароля
+						Открыть форму сброса
 					</button>
 				</div>
 			)}

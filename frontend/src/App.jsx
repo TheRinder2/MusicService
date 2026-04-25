@@ -16,10 +16,30 @@ import AddTracksPanel from './components/modals/AddTracksPanel';
 import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
 import AuthModal from './components/AuthModal';
+import ResetPasswordPage from './components/ResetPasswordPage';
 import { api } from './api/client';
 
 
 const AUTH_DEBUG_ENABLED = String(import.meta.env.VITE_AUTH_DEBUG || '').toLowerCase() === 'true';
+
+
+// We only need one explicit route for now: the email reset link should land on a dedicated password form.
+function getAppRoute(locationLike = window.location) {
+	const pathname = locationLike.pathname.replace(/\/+$/, '') || '/';
+	const searchParams = new URLSearchParams(locationLike.search);
+
+	if (pathname === '/reset-password') {
+		return {
+			view: 'resetPassword',
+			resetToken: searchParams.get('token') ?? '',
+		};
+	}
+
+	return {
+		view: 'app',
+		resetToken: '',
+	};
+}
 
 
 function getStoredVolume() {
@@ -145,6 +165,7 @@ export default function App() {
 	const followedArtistsRef = useRef(new Set());
 	const sessionUnavailableRef = useRef(false);
 
+	const [appRoute, setAppRoute] = useState(() => getAppRoute());
 	const [theme, setTheme] = useState(() => localStorage.getItem('bq-theme') ?? 'dark');
 	const [navStack, setNavStack] = useState([{ view: 'home' }]);
 	const [searchQuery, setSearchQuery] = useState('');
@@ -203,6 +224,12 @@ export default function App() {
 		followedArtistsRef.current = followedArtists;
 	}, [followedArtists]);
 
+	useEffect(() => {
+		const handlePopState = () => setAppRoute(getAppRoute());
+		window.addEventListener('popstate', handlePopState);
+		return () => window.removeEventListener('popstate', handlePopState);
+	}, []);
+
 	useLayoutEffect(() => {
 		const root = document.documentElement;
 		themeDebugEnabledRef.current = localStorage.getItem('bq-theme-debug') === '1';
@@ -245,6 +272,18 @@ export default function App() {
 		pendingAuthActionRef.current = null;
 		setAuthScreen(null);
 		setAuthError('');
+	}, []);
+
+	const navigateToPath = useCallback((path, nextScreen = null) => {
+		if (path === '/') {
+			setIsBootstrapping(true);
+		}
+		window.history.pushState({}, '', path);
+		setAppRoute(getAppRoute());
+		setAuthError('');
+		if (nextScreen) {
+			setAuthScreen(nextScreen);
+		}
 	}, []);
 
 	const openAuthModal = useCallback((screen = 'login', pendingAction = null, message = '') => {
@@ -383,6 +422,12 @@ export default function App() {
 	}, [authToken, clearPrivateData, openAuthModal, restoreSession]);
 
 	const bootstrap = useCallback(async () => {
+		if (appRoute.view === 'resetPassword') {
+			setIsBootstrapping(false);
+			setBootstrapError('');
+			return;
+		}
+
 		setIsBootstrapping(true);
 		setBootstrapError('');
 		try {
@@ -399,7 +444,7 @@ export default function App() {
 		} finally {
 			setIsBootstrapping(false);
 		}
-	}, [clearPrivateData, loadPublicData, restoreSession]);
+	}, [appRoute.view, clearPrivateData, loadPublicData, restoreSession]);
 
 	useEffect(() => {
 		bootstrap();
@@ -1074,6 +1119,18 @@ export default function App() {
 				<p>{bootstrapError}</p>
 				<button className="detail-play-btn" onClick={bootstrap}>Повторить</button>
 			</div>
+		);
+	}
+
+	if (appRoute.view === 'resetPassword') {
+		return (
+			<ResetPasswordPage
+				initialToken={appRoute.resetToken}
+				onConfirmReset={handleConfirmReset}
+				onGoHome={(nextScreen = null) => navigateToPath('/', nextScreen)}
+				busy={authPending}
+				error={authError}
+			/>
 		);
 	}
 

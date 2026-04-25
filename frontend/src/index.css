@@ -2178,6 +2178,76 @@ html.theme-switching .theme-snapshot-overlay * {
 	word-break: break-all;
 }
 
+/* The standalone reset page mirrors modal controls, but gives email links a real destination instead of landing on home. */
+.reset-page {
+	min-height: 100vh;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 32px 20px;
+	background:
+		radial-gradient(circle at top left, var(--accent-dim), transparent 32%),
+		radial-gradient(circle at bottom right, rgba(255, 255, 255, 0.04), transparent 28%),
+		var(--bg-base);
+}
+
+.reset-page-card {
+	width: min(100%, 520px);
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+	padding: 28px;
+	border-radius: 24px;
+	background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+	border: 1px solid var(--border);
+	box-shadow: var(--shadow-card);
+}
+
+.reset-page-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.reset-page-kicker {
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 1px;
+	text-transform: uppercase;
+	color: var(--accent);
+}
+
+.reset-page-title {
+	font-family: 'Syne', sans-serif;
+	font-size: clamp(28px, 5vw, 40px);
+	font-weight: 800;
+	letter-spacing: -1px;
+	color: var(--text-primary);
+}
+
+.reset-page-subtitle {
+	font-size: 14px;
+	line-height: 1.6;
+	color: var(--text-secondary);
+}
+
+.reset-page-form {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.reset-page-error {
+	margin-top: -2px;
+}
+
+.reset-page-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	justify-content: flex-end;
+}
+
 .auth-actions {
 	margin-top: 4px;
 }
