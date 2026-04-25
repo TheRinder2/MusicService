@@ -94,6 +94,7 @@ export default function HomeView({
 	likedTracks,
 	onToggleLike,
 	onNavigate,
+	isAuthenticated,
 	topTracks = [],
 	featuredAlbums = [],
 	genres = [],
@@ -104,7 +105,9 @@ export default function HomeView({
 		<div className="home-view">
 			<section className="hero-section">
 				<h1 className="greeting">{getGreeting()}</h1>
-				<p className="greeting-sub">Ваша персональная подборка готова</p>
+				<p className="greeting-sub">
+					{isAuthenticated ? 'Ваша персональная подборка готова' : 'Слушайте каталог свободно, а лайки и плейлисты откроются после входа'}
+				</p>
 			</section>
 
 			{/* Быстрый доступ */}

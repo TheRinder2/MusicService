@@ -1,13 +1,24 @@
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from config import settings
-from database import Base, engine, get_db
-from models import FollowedArtist, HistoryItem, Interaction, LikedTrack, Playlist, PlaylistTrack, User
+from database import Base, SessionLocal, engine, get_db
+from models import (
+    AuthSession,
+    FollowedArtist,
+    HistoryItem,
+    Interaction,
+    LikedTrack,
+    PasswordResetToken,
+    Playlist,
+    PlaylistTrack,
+    User,
+)
 from schemas import (
     HistoryCreateRequest,
     HistoryEntryResponse,
@@ -16,6 +27,10 @@ from schemas import (
     InteractionResponse,
     InternalUserSignalsResponse,
     LoginRequest,
+    MessageResponse,
+    PasswordResetConfirmRequest,
+    PasswordResetRequest,
+    PasswordResetRequestResponse,
     PlaylistCreateRequest,
     PlaylistResponse,
     PlaylistUpdateRequest,
@@ -23,8 +38,30 @@ from schemas import (
     RegisterRequest,
     TokenResponse,
 )
-from security import create_access_token, get_current_user, hash_password, verify_password
+from security import (
+    build_reset_url,
+    check_rate_limit,
+    clear_refresh_cookie,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    generate_password_reset_token,
+    generate_token_id,
+    get_client_ip,
+    get_current_user,
+    get_refresh_token_from_request,
+    hash_password,
+    hash_token,
+    now_utc,
+    set_refresh_cookie,
+    validate_password_strength,
+    verify_password,
+)
 from seed import ensure_seed_data
+
+
+# Auth endpoints and user-library endpoints live together here while auth stays inside user-service.
+PASSWORD_RESET_MESSAGE = "If the account exists, a password reset link has been generated"
 
 
 def to_profile(user: User) -> ProfileResponse:
@@ -35,6 +72,15 @@ def to_profile(user: User) -> ProfileResponse:
         displayName=user.display_name,
         handle=f"@{user.username}",
         joinedYear=user.joined_year,
+    )
+
+
+def build_token_response(user: User, access_token: str, access_expires_at) -> TokenResponse:
+    expires_in = max(0, int((access_expires_at - now_utc()).total_seconds()))
+    return TokenResponse(
+        accessToken=access_token,
+        expiresIn=expires_in,
+        user=to_profile(user),
     )
 
 
@@ -61,11 +107,108 @@ def get_owned_playlist_or_error(playlist_id: int, current_user: User, db: Sessio
     return playlist
 
 
+def revoke_all_user_sessions(db: Session, user_id: int) -> None:
+    db.execute(
+        update(AuthSession)
+        .where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=now_utc())
+    )
+
+
+# Registration/login/dev-login all converge on the same session-issuing path.
+def create_auth_session(db: Session, user: User, request: Request) -> tuple[str, TokenResponse, AuthSession]:
+    refresh_expires_at = now_utc() + timedelta(days=settings.refresh_token_ttl_days)
+    session_id = generate_token_id()
+    token_jti = generate_token_id()
+    refresh_token = create_refresh_token(user, session_id=session_id, token_jti=token_jti, expires_at=refresh_expires_at)
+    auth_session = AuthSession(
+        user_id=user.id,
+        session_id=session_id,
+        token_jti=token_jti,
+        refresh_token_hash=hash_token(refresh_token),
+        user_agent=request.headers.get("user-agent"),
+        ip_address=get_client_ip(request),
+        expires_at=refresh_expires_at,
+        last_used_at=now_utc(),
+    )
+    db.add(auth_session)
+    db.commit()
+
+    access_token, access_expires_at = create_access_token(user)
+    return refresh_token, build_token_response(user, access_token, access_expires_at), auth_session
+
+
+def rotate_auth_session(db: Session, session: AuthSession, user: User, request: Request) -> tuple[str, TokenResponse]:
+    refresh_expires_at = now_utc() + timedelta(days=settings.refresh_token_ttl_days)
+    token_jti = generate_token_id()
+    refresh_token = create_refresh_token(user, session_id=session.session_id, token_jti=token_jti, expires_at=refresh_expires_at)
+    session.token_jti = token_jti
+    session.refresh_token_hash = hash_token(refresh_token)
+    session.expires_at = refresh_expires_at
+    session.last_used_at = now_utc()
+    session.user_agent = request.headers.get("user-agent")
+    session.ip_address = get_client_ip(request)
+    db.commit()
+
+    access_token, access_expires_at = create_access_token(user)
+    return refresh_token, build_token_response(user, access_token, access_expires_at)
+
+
+def issue_auth_response(db: Session, user: User, request: Request, response: Response) -> TokenResponse:
+    refresh_token, token_response, auth_session = create_auth_session(db, user, request)
+    set_refresh_cookie(response, refresh_token, expires_at=auth_session.expires_at)
+    return token_response
+
+
+def get_refresh_session_or_error(db: Session, request: Request) -> tuple[AuthSession, User, str]:
+    refresh_token = get_refresh_token_from_request(request)
+    payload = decode_token(refresh_token, expected_type="refresh")
+    session = db.execute(select(AuthSession).where(AuthSession.session_id == payload["sid"])).scalar_one_or_none()
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+    if session.revoked_at is not None or session.expires_at <= now_utc():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+    if session.token_jti != payload["jti"] or session.refresh_token_hash != hash_token(refresh_token):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+
+    user = db.get(User, int(payload["sub"]))
+    if user is None or session.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+    return session, user, refresh_token
+
+
+def get_or_create_demo_user(db: Session) -> User:
+    user = db.execute(select(User).where(User.email == settings.demo_email)).scalar_one_or_none()
+    if user is not None:
+        return user
+
+    username = "demo"
+    if db.execute(select(User).where(User.username == username)).scalar_one_or_none() is not None:
+        username = f"demo-{generate_token_id()[:6]}"
+
+    user = User(
+        username=username,
+        email=settings.demo_email,
+        display_name="Demo User",
+        password_hash=hash_password(settings.demo_password),
+        joined_year=2026,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+# Dev login is intentionally guarded by an env flag and must stay disabled for production.
+def require_debug_auth_enabled() -> None:
+    # TODO: Keep AUTH_DEBUG_ENABLED disabled in production before release.
+    if not settings.auth_debug_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    from database import SessionLocal
-
     db = SessionLocal()
     try:
         ensure_seed_data(db)
@@ -95,13 +238,19 @@ def health_check():
 
 
 @app.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     existing_user = db.execute(select(User).where((User.email == payload.email) | (User.username == payload.username))).scalar_one_or_none()
     if existing_user is not None:
         raise HTTPException(status_code=409, detail="User already exists")
+
+    try:
+        validate_password_strength(payload.password, email=str(payload.email), username=payload.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     user = User(
         username=payload.username,
-        email=payload.email,
+        email=str(payload.email),
         display_name=payload.displayName,
         password_hash=hash_password(payload.password),
         joined_year=2026,
@@ -109,15 +258,126 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.add(user)
     db.commit()
     db.refresh(user)
-    return TokenResponse(accessToken=create_access_token(user))
+    return issue_auth_response(db, user, request, response)
 
 
 @app.post("/auth/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    client_ip = get_client_ip(request)
+    check_rate_limit("login-ip", client_ip)
+    check_rate_limit("login-email", str(payload.email))
+
     user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    return TokenResponse(accessToken=create_access_token(user))
+    return issue_auth_response(db, user, request, response)
+
+
+@app.post("/auth/refresh", response_model=TokenResponse)
+def refresh_session(request: Request, response: Response, db: Session = Depends(get_db)):
+    session, user, _ = get_refresh_session_or_error(db, request)
+    refresh_token, token_response = rotate_auth_session(db, session, user, request)
+    set_refresh_cookie(response, refresh_token, expires_at=session.expires_at)
+    return token_response
+
+
+@app.post("/auth/logout", response_model=MessageResponse)
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    try:
+        session, _, _ = get_refresh_session_or_error(db, request)
+    except HTTPException as exc:
+        clear_refresh_cookie(response)
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            return MessageResponse(message="Logged out")
+        raise
+
+    session.revoked_at = now_utc()
+    db.commit()
+    clear_refresh_cookie(response)
+    return MessageResponse(message="Logged out")
+
+
+@app.post("/auth/logout-all", response_model=MessageResponse)
+def logout_all(response: Response, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    revoke_all_user_sessions(db, current_user.id)
+    db.commit()
+    clear_refresh_cookie(response)
+    return MessageResponse(message="Logged out from all sessions")
+
+
+@app.post("/auth/password-reset/request", response_model=PasswordResetRequestResponse)
+def request_password_reset(payload: PasswordResetRequest, request: Request, db: Session = Depends(get_db)):
+    client_ip = get_client_ip(request)
+    check_rate_limit("reset-ip", client_ip)
+    check_rate_limit("reset-email", str(payload.email))
+
+    user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
+    debug_reset_url = None
+    if user is not None:
+        db.execute(
+            delete(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None),
+            )
+        )
+        raw_reset_token = generate_password_reset_token()
+        db.add(
+            PasswordResetToken(
+                user_id=user.id,
+                token_hash=hash_token(raw_reset_token),
+                expires_at=now_utc() + timedelta(minutes=settings.reset_token_ttl_minutes),
+            )
+        )
+        db.commit()
+        if settings.auth_debug_enabled:
+            # TODO: Remove debugResetUrl exposure before production release.
+            debug_reset_url = build_reset_url(raw_reset_token)
+
+    return PasswordResetRequestResponse(message=PASSWORD_RESET_MESSAGE, debugResetUrl=debug_reset_url)
+
+
+@app.post("/auth/password-reset/confirm", response_model=MessageResponse)
+def confirm_password_reset(payload: PasswordResetConfirmRequest, db: Session = Depends(get_db)):
+    try:
+        password_reset_token = db.execute(
+            select(PasswordResetToken)
+            .where(
+                PasswordResetToken.token_hash == hash_token(payload.token),
+                PasswordResetToken.used_at.is_(None),
+            )
+        ).scalar_one_or_none()
+        if password_reset_token is None or password_reset_token.expires_at <= now_utc():
+            raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+
+        user = db.get(User, password_reset_token.user_id)
+        if user is None:
+            raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+
+        validate_password_strength(payload.password, email=user.email, username=user.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    user.password_hash = hash_password(payload.password)
+    password_reset_token.used_at = now_utc()
+    revoke_all_user_sessions(db, user.id)
+    db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.id != password_reset_token.id,
+        )
+        .values(used_at=now_utc())
+    )
+    db.commit()
+    return MessageResponse(message="Password has been reset")
+
+
+@app.post("/auth/dev-login", response_model=TokenResponse)
+def dev_login(request: Request, response: Response, db: Session = Depends(get_db)):
+    require_debug_auth_enabled()
+    user = get_or_create_demo_user(db)
+    return issue_auth_response(db, user, request, response)
 
 
 @app.get("/me", response_model=ProfileResponse)
@@ -259,7 +519,7 @@ def add_track_to_playlist(playlist_id: int, track_id: int, current_user: User = 
     playlist = get_owned_playlist_or_error(playlist_id, current_user, db)
     existing = next((item for item in playlist.tracks if item.track_id == track_id), None)
     if existing is None:
-        position = (max((item.position for item in playlist.tracks), default=0) + 1)
+        position = max((item.position for item in playlist.tracks), default=0) + 1
         db.add(PlaylistTrack(playlist_id=playlist.id, track_id=track_id, position=position))
         db.commit()
         playlist = get_owned_playlist_or_error(playlist_id, current_user, db)

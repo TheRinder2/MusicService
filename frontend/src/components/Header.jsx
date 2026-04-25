@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { SearchIcon, SunIcon, MoonIcon, PersonIcon, ChevronLeftIcon } from './Icons';
 
-// Человекочитаемые названия view для заголовка
+
 function getTitle(view, navData) {
 	switch (view) {
 		case 'home': return 'Главная';
@@ -16,24 +16,30 @@ function getTitle(view, navData) {
 	}
 }
 
+
 export default function Header({
-	theme, onToggleTheme,
-	activeView, navData,
+	theme,
+	onToggleTheme,
+	activeView,
+	navData,
 	onSearch,
-	canGoBack, onGoBack,
+	canGoBack,
+	onGoBack,
 	onOpenProfile,
+	onOpenAuth,
+	isAuthenticated,
+	profile,
 }) {
 	const [query, setQuery] = useState('');
 
-	const handleSearch = (e) => {
-		const val = e.target.value;
-		setQuery(val);
-		onSearch?.(val);
+	const handleSearch = (event) => {
+		const value = event.target.value;
+		setQuery(value);
+		onSearch?.(value);
 	};
 
 	return (
 		<header className="app-header">
-			{/* ── Левая часть: кнопка назад + заголовок ── */}
 			<div className="header-left">
 				{canGoBack && (
 					<button className="back-btn" onClick={onGoBack} title="Назад">
@@ -43,7 +49,6 @@ export default function Header({
 				<h2 className="view-title">{getTitle(activeView, navData)}</h2>
 			</div>
 
-			{/* ── Строка поиска (видна всегда) ── */}
 			<div className="header-search">
 				<SearchIcon size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
 				<input
@@ -64,7 +69,6 @@ export default function Header({
 				)}
 			</div>
 
-			{/* ── Правая часть: тема + профиль ── */}
 			<div className="header-right">
 				<button
 					className="theme-toggle"
@@ -84,14 +88,22 @@ export default function Header({
 					</span>
 				</button>
 
-				{/* Клик по аватару → профиль */}
-				<button
-					className="user-avatar"
-					onClick={onOpenProfile}
-					title="Открыть профиль"
-				>
-					<PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
-				</button>
+				{isAuthenticated ? (
+					<button className="auth-chip" onClick={onOpenProfile} title="Открыть профиль">
+						<div className="user-avatar">
+							<PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
+						</div>
+						<div className="auth-chip-copy">
+							<span className="auth-chip-label">{profile?.displayName ?? 'Профиль'}</span>
+							<span className="auth-chip-sub">{profile?.handle ?? '@listener'}</span>
+						</div>
+					</button>
+				) : (
+					<button className="auth-primary-btn" onClick={onOpenAuth}>
+						<PersonIcon size={16} />
+						Войти
+					</button>
+				)}
 			</div>
 		</header>
 	);

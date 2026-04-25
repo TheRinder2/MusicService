@@ -4,7 +4,9 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 ARG VITE_API_URL=/api
+ARG VITE_AUTH_DEBUG=false
 ENV VITE_API_URL=${VITE_API_URL}
+ENV VITE_AUTH_DEBUG=${VITE_AUTH_DEBUG}
 
 # Сначала копируем только package.json чтобы кешировать слой с зависимостями.
 # Docker будет переиспользовать этот кеш пока package.json не изменится.

@@ -6,6 +6,7 @@ from models import FollowedArtist, HistoryItem, Interaction, LikedTrack, Playlis
 from security import hash_password
 
 
+# Demo content is created only for an empty database so local environments remain usable out of the box.
 def ensure_seed_data(db: Session) -> None:
     existing = db.execute(select(User.id).limit(1)).scalar_one_or_none()
     if existing is not None:

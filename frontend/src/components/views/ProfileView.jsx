@@ -13,6 +13,7 @@ const STATS_DEF = [
 export default function ProfileView({
 	currentTrack, isPlaying, onPlay, likedTracks, onToggleLike,
 	playlists, onNavigate, followedArtists, onToggleFollow,
+	onLogout,
 	profile,
 	allTracks = [],
 	allArtists = [],
@@ -56,6 +57,11 @@ export default function ProfileView({
 						<span><b>{followedList.length}</b> подписок</span>
 						<span className="profile-stat-sep">·</span>
 						<span><b>1 248</b> прослушиваний</span>
+					</div>
+					<div className="profile-hero-actions">
+						<button className="auth-secondary-btn profile-logout-btn" onClick={onLogout}>
+							Выйти из аккаунта
+						</button>
 					</div>
 				</div>
 			</div>

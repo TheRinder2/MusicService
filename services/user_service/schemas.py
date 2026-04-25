@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
+# API payloads stay in one place so backend and frontend contracts evolve together.
 class RegisterRequest(BaseModel):
     username: str
     email: str
@@ -15,11 +16,6 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class TokenResponse(BaseModel):
-    accessToken: str
-    tokenType: str = "bearer"
-
-
 class ProfileResponse(BaseModel):
     id: int
     username: str
@@ -27,6 +23,31 @@ class ProfileResponse(BaseModel):
     displayName: str
     handle: str
     joinedYear: int
+
+
+class TokenResponse(BaseModel):
+    accessToken: str
+    tokenType: str = "bearer"
+    expiresIn: int
+    user: ProfileResponse
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: str
+
+
+class PasswordResetRequestResponse(BaseModel):
+    message: str
+    debugResetUrl: str | None = None
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str = Field(min_length=1)
+    password: str
 
 
 class IdListResponse(BaseModel):
