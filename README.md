@@ -41,6 +41,7 @@ BeatQuest — музыкальный дипломный проект в форм
 - `db` — `PostgreSQL` c двумя базами: `beatquest_music` и `beatquest_users`
 - `minio` — S3-compatible storage для аудио и изображений
 - `minio-init` — инициализация bucket и публичного доступа к медиа
+- `mailpit` — локальный SMTP inbox и web UI для проверки auth-писем
 
 ### Почему это микросервисная схема
 
@@ -96,6 +97,7 @@ docker compose up -d --build
 - Swagger `user-service`: `http://localhost/api/docs/users`
 - Swagger `recommendation-service`: `http://localhost/api/docs/recommendations`
 - MinIO Console: `http://localhost:9001`
+- Mailpit Inbox: `http://localhost:8025`
 
 ## Переменные окружения
 
@@ -126,6 +128,16 @@ ACCESS_TOKEN_TTL_MINUTES=15
 REFRESH_TOKEN_TTL_DAYS=30
 RESET_TOKEN_TTL_MINUTES=30
 AUTH_DEBUG_ENABLED=true
+MAIL_ENABLED=true
+MAIL_HOST=mailpit
+MAIL_PORT=1025
+MAIL_USERNAME=
+MAIL_PASSWORD=
+MAIL_USE_TLS=false
+MAIL_USE_SSL=false
+MAIL_FROM_EMAIL=no-reply@beatquest.local
+MAIL_FROM_NAME=BeatQuest
+MAIL_TIMEOUT_SECONDS=10
 COOKIE_SECURE=false
 COOKIE_DOMAIN=
 COOKIE_PATH=/api/users
@@ -146,6 +158,8 @@ VITE_API_URL=/api
 - пароль: `demo12345`
 
 Для локальной разработки можно использовать обычный логин демо-пользователя или `POST /api/users/auth/dev-login`, если включён `AUTH_DEBUG_ENABLED=true`.
+
+Для reset password письма в локальной среде попадают в `Mailpit`: `http://localhost:8025`.
 
 Важно: перед релизом `AUTH_DEBUG_ENABLED` должен быть выключен, а debug-only сценарии входа и выдачи reset URL не должны быть доступны.
 
@@ -211,6 +225,7 @@ python scripts/seed_data.py
 - `POST /auth/logout-all`
 - `POST /auth/password-reset/request`
 - `POST /auth/password-reset/confirm`
+- `POST /auth/change-password`
 - `POST /auth/dev-login` — только при `AUTH_DEBUG_ENABLED=true`
 - `GET /me`
 - `GET /me/likes`
@@ -347,10 +362,25 @@ docker compose up -d --build
 ```powershell
 curl.exe -X POST "http://localhost/api/users/auth/dev-login" `
   -c cookies.txt
+```
 
-curl.exe "http://localhost/api/users/auth/refresh" `
-  -b cookies.txt `
-  -c cookies.txt
+Для `refresh`, `logout`, `logout-all` и `change-password` браузерный frontend автоматически отправляет CSRF cookie и заголовок `X-CSRF-Token`. При ручном `curl` этот заголовок нужно передавать самостоятельно.
+
+Локальная проверка reset email:
+
+```powershell
+curl.exe -X POST "http://localhost/api/users/auth/password-reset/request" `
+  -H "Content-Type: application/json" `
+  -d "{\"email\":\"demo@beatquest.local\"}"
+```
+
+Потом письмо можно открыть в `Mailpit` на `http://localhost:8025`.
+
+Cleanup auth-артефактов:
+
+```bash
+python services/user_service/cleanup.py
+python -m pytest services/user_service/tests -q
 ```
 
 ## Архитектурные компромиссы
@@ -360,14 +390,14 @@ curl.exe "http://localhost/api/users/auth/refresh" `
 - админ-панель вынесена в отдельный frontend, но не в отдельный backend-сервис
 - демонстрационные данные автоматически поднимаются сервисами при пустой базе
 - auth пока остаётся внутри `user-service`, а не вынесен в отдельный сервис
-- password reset пока без реальной отправки email: в debug-режиме backend может вернуть test-only reset URL
-- frontend ещё не переведён на полноценный refresh flow и экран логина, это следующий этап
+- почтовая доставка пока реализована внутри `user-service` через SMTP-layer, а не вынесена в отдельный notification-service
+- `Mailpit` используется только для локальной разработки; production SMTP-провайдер подключается через env
+- `debugResetUrl` оставлен только для dev/test и должен быть отключён перед релизом
 
 ## Что можно развивать дальше
 
-- добавить unit и integration tests для сервисов
 - вынести auth в отдельный сервис при дальнейшем дроблении системы
-- перевести frontend на `credentials: include`, silent refresh и guarded auth UI
+- вынести почту в отдельный notification-service, если письма начнут отправлять несколько сервисов
 - расширить admin API до batch-операций по нескольким трекам сразу
 - добавить observability: structured logs, metrics, tracing
 - сделать отдельный аудит действий админа
