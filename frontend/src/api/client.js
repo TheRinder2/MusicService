@@ -54,6 +54,19 @@ export function getAuthHeaders(token) {
 }
 
 
+function getCookieValue(name) {
+	const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const match = document.cookie.match(new RegExp(`(?:^|; )${escapedName}=([^;]*)`));
+	return match ? decodeURIComponent(match[1]) : "";
+}
+
+
+export function getCsrfHeaders() {
+	const csrfToken = getCookieValue("beatquest_csrf_token");
+	return csrfToken ? { "X-CSRF-Token": csrfToken } : {};
+}
+
+
 export const api = {
 	request,
 	login: (payload) =>
@@ -66,8 +79,13 @@ export const api = {
 			method: "POST",
 			body: JSON.stringify(payload),
 		}),
-	refresh: () => request("/users/auth/refresh", { method: "POST" }),
-	logout: () => request("/users/auth/logout", { method: "POST" }),
+	refresh: () => request("/users/auth/refresh", { method: "POST", headers: getCsrfHeaders() }),
+	logout: () => request("/users/auth/logout", { method: "POST", headers: getCsrfHeaders() }),
+	logoutAll: (token) =>
+		request("/users/auth/logout-all", {
+			method: "POST",
+			headers: { ...getAuthHeaders(token), ...getCsrfHeaders() },
+		}),
 	passwordResetRequest: (payload) =>
 		request("/users/auth/password-reset/request", {
 			method: "POST",
@@ -76,6 +94,12 @@ export const api = {
 	passwordResetConfirm: (payload) =>
 		request("/users/auth/password-reset/confirm", {
 			method: "POST",
+			body: JSON.stringify(payload),
+		}),
+	changePassword: (token, payload) =>
+		request("/users/auth/change-password", {
+			method: "POST",
+			headers: { ...getAuthHeaders(token), ...getCsrfHeaders() },
 			body: JSON.stringify(payload),
 		}),
 	devLogin: () => request("/users/auth/dev-login", { method: "POST" }),

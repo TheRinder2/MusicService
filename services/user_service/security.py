@@ -1,6 +1,7 @@
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from hashlib import sha256
+import hmac
 import secrets
 from threading import Lock
 
@@ -60,6 +61,10 @@ def generate_token_id() -> str:
 
 def generate_password_reset_token() -> str:
     return secrets.token_urlsafe(48)
+
+
+def generate_csrf_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 def validate_password_strength(password: str, *, email: str | None = None, username: str | None = None) -> None:
@@ -158,6 +163,38 @@ def clear_refresh_cookie(response: Response) -> None:
     )
 
 
+def set_csrf_cookie(response: Response, csrf_token: str, expires_at: datetime) -> None:
+    max_age = max(0, int((expires_at - now_utc()).total_seconds()))
+    response.set_cookie(
+        key=settings.csrf_cookie_name,
+        value=csrf_token,
+        max_age=max_age,
+        expires=max_age,
+        httponly=False,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_same_site,
+        domain=settings.cookie_domain,
+        path=settings.cookie_path,
+    )
+
+
+def clear_csrf_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=settings.csrf_cookie_name,
+        domain=settings.cookie_domain,
+        path=settings.cookie_path,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_same_site,
+    )
+
+
+def enforce_csrf(request: Request) -> None:
+    cookie_token = request.cookies.get(settings.csrf_cookie_name)
+    header_token = request.headers.get(settings.csrf_header_name)
+    if not cookie_token or not header_token or not hmac.compare_digest(cookie_token, header_token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="CSRF validation failed")
+
+
 def build_reset_url(reset_token: str) -> str:
     return f"{settings.app_base_url.rstrip('/')}{PASSWORD_RESET_URL_PATH}?token={reset_token}"
 
@@ -186,3 +223,8 @@ def check_rate_limit(scope: str, identifier: str | None) -> None:
         if len(bucket) >= settings.auth_rate_limit_max_attempts:
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests")
         bucket.append(now)
+
+
+def reset_rate_limits() -> None:
+    with _rate_limit_lock:
+        _rate_limit_buckets.clear()

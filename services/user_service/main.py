@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import timedelta
+import logging
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from config import settings
 from database import Base, SessionLocal, engine, get_db
+from mailer import mailer
 from models import (
     AuthSession,
     FollowedArtist,
@@ -27,6 +29,7 @@ from schemas import (
     InteractionResponse,
     InternalUserSignalsResponse,
     LoginRequest,
+    ChangePasswordRequest,
     MessageResponse,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
@@ -41,10 +44,13 @@ from schemas import (
 from security import (
     build_reset_url,
     check_rate_limit,
+    clear_csrf_cookie,
     clear_refresh_cookie,
     create_access_token,
     create_refresh_token,
     decode_token,
+    enforce_csrf,
+    generate_csrf_token,
     generate_password_reset_token,
     generate_token_id,
     get_client_ip,
@@ -53,6 +59,7 @@ from security import (
     hash_password,
     hash_token,
     now_utc,
+    set_csrf_cookie,
     set_refresh_cookie,
     validate_password_strength,
     verify_password,
@@ -62,6 +69,7 @@ from seed import ensure_seed_data
 
 # Auth endpoints and user-library endpoints live together here while auth stays inside user-service.
 PASSWORD_RESET_MESSAGE = "If the account exists, a password reset link has been generated"
+logger = logging.getLogger(__name__)
 
 
 def to_profile(user: User) -> ProfileResponse:
@@ -115,6 +123,16 @@ def revoke_all_user_sessions(db: Session, user_id: int) -> None:
     )
 
 
+def set_auth_cookies(response: Response, refresh_token: str, expires_at) -> None:
+    set_refresh_cookie(response, refresh_token, expires_at=expires_at)
+    set_csrf_cookie(response, generate_csrf_token(), expires_at=expires_at)
+
+
+def clear_auth_cookies(response: Response) -> None:
+    clear_refresh_cookie(response)
+    clear_csrf_cookie(response)
+
+
 # Registration/login/dev-login all converge on the same session-issuing path.
 def create_auth_session(db: Session, user: User, request: Request) -> tuple[str, TokenResponse, AuthSession]:
     refresh_expires_at = now_utc() + timedelta(days=settings.refresh_token_ttl_days)
@@ -156,7 +174,7 @@ def rotate_auth_session(db: Session, session: AuthSession, user: User, request: 
 
 def issue_auth_response(db: Session, user: User, request: Request, response: Response) -> TokenResponse:
     refresh_token, token_response, auth_session = create_auth_session(db, user, request)
-    set_refresh_cookie(response, refresh_token, expires_at=auth_session.expires_at)
+    set_auth_cookies(response, refresh_token, expires_at=auth_session.expires_at)
     return token_response
 
 
@@ -275,33 +293,38 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
 
 @app.post("/auth/refresh", response_model=TokenResponse)
 def refresh_session(request: Request, response: Response, db: Session = Depends(get_db)):
+    if request.cookies.get(settings.refresh_cookie_name):
+        enforce_csrf(request)
     session, user, _ = get_refresh_session_or_error(db, request)
     refresh_token, token_response = rotate_auth_session(db, session, user, request)
-    set_refresh_cookie(response, refresh_token, expires_at=session.expires_at)
+    set_auth_cookies(response, refresh_token, expires_at=session.expires_at)
     return token_response
 
 
 @app.post("/auth/logout", response_model=MessageResponse)
 def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    if request.cookies.get(settings.refresh_cookie_name):
+        enforce_csrf(request)
     try:
         session, _, _ = get_refresh_session_or_error(db, request)
     except HTTPException as exc:
-        clear_refresh_cookie(response)
+        clear_auth_cookies(response)
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
             return MessageResponse(message="Logged out")
         raise
 
     session.revoked_at = now_utc()
     db.commit()
-    clear_refresh_cookie(response)
+    clear_auth_cookies(response)
     return MessageResponse(message="Logged out")
 
 
 @app.post("/auth/logout-all", response_model=MessageResponse)
-def logout_all(response: Response, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def logout_all(request: Request, response: Response, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    enforce_csrf(request)
     revoke_all_user_sessions(db, current_user.id)
     db.commit()
-    clear_refresh_cookie(response)
+    clear_auth_cookies(response)
     return MessageResponse(message="Logged out from all sessions")
 
 
@@ -329,9 +352,16 @@ def request_password_reset(payload: PasswordResetRequest, request: Request, db: 
             )
         )
         db.commit()
+        reset_url = build_reset_url(raw_reset_token)
+        if not mailer.send_password_reset_email(
+            to_email=user.email,
+            display_name=user.display_name,
+            reset_url=reset_url,
+        ):
+            logger.warning("Password reset email was not delivered for user_id=%s", user.id)
         if settings.auth_debug_enabled:
             # TODO: Remove debugResetUrl exposure before production release.
-            debug_reset_url = build_reset_url(raw_reset_token)
+            debug_reset_url = reset_url
 
     return PasswordResetRequestResponse(message=PASSWORD_RESET_MESSAGE, debugResetUrl=debug_reset_url)
 
@@ -371,6 +401,29 @@ def confirm_password_reset(payload: PasswordResetConfirmRequest, db: Session = D
     )
     db.commit()
     return MessageResponse(message="Password has been reset")
+
+
+@app.post("/auth/change-password", response_model=MessageResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    enforce_csrf(request)
+    if not verify_password(payload.currentPassword, current_user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    try:
+        validate_password_strength(payload.newPassword, email=current_user.email, username=current_user.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    current_user.password_hash = hash_password(payload.newPassword)
+    revoke_all_user_sessions(db, current_user.id)
+    db.commit()
+    clear_auth_cookies(response)
+    return MessageResponse(message="Password has been changed")
 
 
 @app.post("/auth/dev-login", response_model=TokenResponse)
