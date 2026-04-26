@@ -6,17 +6,8 @@ function getScreenTitle(screen) {
 	switch (screen) {
 		case 'register': return 'Создать аккаунт';
 		case 'resetRequest': return 'Сброс пароля';
-		case 'resetConfirm': return 'Новый пароль';
 		default: return 'Войти в BeatQuest';
 	}
-}
-
-
-function extractToken(resetUrl) {
-	if (!resetUrl || !resetUrl.includes('token=')) {
-		return '';
-	}
-	return resetUrl.split('token=', 1)[1] ? resetUrl.split('token=')[1] : '';
 }
 
 
@@ -27,7 +18,6 @@ export default function AuthModal({
 	onLogin,
 	onRegister,
 	onRequestReset,
-	onConfirmReset,
 	onDevLogin,
 	busy = false,
 	error = '',
@@ -42,8 +32,6 @@ export default function AuthModal({
 		password: '',
 	});
 	const [resetEmail, setResetEmail] = useState('demo@beatquest.local');
-	const [resetToken, setResetToken] = useState('');
-	const [resetPassword, setResetPassword] = useState('');
 	const [notice, setNotice] = useState('');
 	const [debugResetUrl, setDebugResetUrl] = useState('');
 
@@ -88,25 +76,6 @@ export default function AuthModal({
 			const response = await onRequestReset({ email: resetEmail.trim() });
 			setNotice(response.message);
 			setDebugResetUrl(response.debugResetUrl ?? '');
-			if (response.debugResetUrl) {
-				const token = extractToken(response.debugResetUrl);
-				setResetToken(token);
-			}
-		} catch {
-			// Родитель уже положил текст ошибки в authError.
-		}
-	};
-
-	const handleResetConfirm = async (event) => {
-		event.preventDefault();
-		try {
-			await onConfirmReset({
-				token: resetToken.trim(),
-				password: resetPassword,
-			});
-			setResetPassword('');
-			setNotice('Пароль обновлён. Теперь войдите с новым паролем.');
-			onScreenChange('login');
 		} catch {
 			// Родитель уже положил текст ошибки в authError.
 		}
@@ -244,7 +213,7 @@ export default function AuthModal({
 	const renderResetRequest = () => (
 		<form onSubmit={handleResetRequest} className="modal-body">
 			<p className="auth-copy">
-				Введите email аккаунта. В debug-режиме backend вернёт test-only ссылку для локального сброса пароля.
+				Введите email аккаунта. Мы отправим письмо со ссылкой на отдельную страницу смены пароля.
 			</p>
 			<div className="modal-field">
 				<label className="modal-label">Email</label>
@@ -261,8 +230,10 @@ export default function AuthModal({
 			{notice && <div className="auth-notice">{notice}</div>}
 			{debugResetUrl && (
 				<div className="auth-debug-card">
-					<span className="auth-debug-label">Debug reset URL</span>
-					<code className="auth-debug-value">{debugResetUrl}</code>
+					<span className="auth-debug-label">Локальная разработка</span>
+					<p className="auth-debug-copy">
+						В dev-режиме можно сразу открыть форму сброса, не заходя в Mailpit.
+					</p>
 					<button
 						type="button"
 						className="auth-link-btn"
@@ -276,9 +247,6 @@ export default function AuthModal({
 				<button type="button" className="auth-link-btn" onClick={() => onScreenChange('login')}>
 					Вернуться ко входу
 				</button>
-				<button type="button" className="auth-link-btn" onClick={() => onScreenChange('resetConfirm')}>
-					У меня уже есть reset token
-				</button>
 			</div>
 			<div className="modal-actions auth-actions">
 				<button type="button" className="modal-btn-secondary" onClick={() => onScreenChange('login')}>
@@ -286,51 +254,6 @@ export default function AuthModal({
 				</button>
 				<button type="submit" className="modal-btn-primary" disabled={busy || !resetEmail.trim()}>
 					{busy ? 'Отправляем...' : 'Получить ссылку'}
-				</button>
-			</div>
-		</form>
-	);
-
-	const renderResetConfirm = () => (
-		<form onSubmit={handleResetConfirm} className="modal-body">
-			<div className="modal-field">
-				<label className="modal-label">Reset token</label>
-				<input
-					className="modal-input"
-					type="text"
-					value={resetToken}
-					onChange={(event) => setResetToken(event.target.value)}
-					placeholder="Вставьте token из debug URL"
-					autoComplete="one-time-code"
-					autoFocus
-				/>
-			</div>
-			<div className="modal-field">
-				<label className="modal-label">Новый пароль</label>
-				<input
-					className="modal-input"
-					type="password"
-					value={resetPassword}
-					onChange={(event) => setResetPassword(event.target.value)}
-					placeholder="Минимум 8 символов"
-					autoComplete="new-password"
-				/>
-			</div>
-			{notice && <div className="auth-notice">{notice}</div>}
-			<div className="auth-links">
-				<button type="button" className="auth-link-btn" onClick={() => onScreenChange('resetRequest')}>
-					Назад к запросу ссылки
-				</button>
-				<button type="button" className="auth-link-btn" onClick={() => onScreenChange('login')}>
-					Вернуться ко входу
-				</button>
-			</div>
-			<div className="modal-actions auth-actions">
-				<button type="button" className="modal-btn-secondary" onClick={() => onScreenChange('login')}>
-					Отмена
-				</button>
-				<button type="submit" className="modal-btn-primary" disabled={busy || !resetToken.trim() || !resetPassword}>
-					{busy ? 'Обновляем...' : 'Сменить пароль'}
 				</button>
 			</div>
 		</form>
@@ -350,7 +273,6 @@ export default function AuthModal({
 				</div>
 				{screen === 'register' && renderRegister()}
 				{screen === 'resetRequest' && renderResetRequest()}
-				{screen === 'resetConfirm' && renderResetConfirm()}
 				{screen === 'login' && renderLogin()}
 			</div>
 		</div>

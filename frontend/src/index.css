@@ -2167,15 +2167,10 @@ html.theme-switching .theme-snapshot-overlay * {
 	color: var(--text-muted);
 }
 
-.auth-debug-value {
-	display: block;
-	padding: 10px 12px;
-	border-radius: 10px;
-	background: var(--bg-highlight);
-	color: var(--text-primary);
-	font-size: 12px;
+.auth-debug-copy {
+	font-size: 13px;
 	line-height: 1.5;
-	word-break: break-all;
+	color: var(--text-secondary);
 }
 
 /* The standalone reset page mirrors modal controls, but gives email links a real destination instead of landing on home. */
@@ -2246,6 +2241,10 @@ html.theme-switching .theme-snapshot-overlay * {
 	flex-wrap: wrap;
 	gap: 10px;
 	justify-content: flex-end;
+}
+
+.reset-page-actions-start {
+	justify-content: flex-start;
 }
 
 .auth-actions {

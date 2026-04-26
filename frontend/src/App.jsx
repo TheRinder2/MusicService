@@ -571,10 +571,13 @@ export default function App() {
 		setAuthError('');
 		try {
 			const response = await api.passwordResetConfirm(payload);
-			showToast(response.message);
+			showToast(response.message || 'Пароль изменён. Теперь войдите с новым паролем.');
 			return response;
 		} catch (error) {
-			const message = getErrorMessage(error, 'Не удалось сменить пароль');
+			const isTokenError = error?.status === 400;
+			const message = isTokenError
+				? 'Ссылка для сброса недействительна или уже истекла. Запросите новую.'
+				: getErrorMessage(error, 'Не удалось сменить пароль');
 			setAuthError(message);
 			throw error;
 		} finally {
@@ -1094,7 +1097,6 @@ export default function App() {
 						onLogin={handleLogin}
 						onRegister={handleRegister}
 						onRequestReset={handleRequestReset}
-						onConfirmReset={handleConfirmReset}
 						onDevLogin={handleDevLogin}
 						busy={authPending}
 						error={authError}
