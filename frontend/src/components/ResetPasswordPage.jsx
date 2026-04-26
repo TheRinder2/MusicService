@@ -25,7 +25,7 @@ export default function ResetPasswordPage({
 		setLocalError('');
 
 		if (!initialToken.trim()) {
-			setLocalError('Ссылка для сброса пароля неполная или повреждена. Запросите новую ссылку.');
+			setLocalError('Ссылка для сброса пароля неполная или повреждена. Вернитесь на главную и начните заново.');
 			return;
 		}
 
@@ -61,15 +61,12 @@ export default function ResetPasswordPage({
 						<span className="reset-page-kicker">BeatQuest Account</span>
 						<h1 className="reset-page-title">Ссылка недоступна</h1>
 						<p className="reset-page-subtitle">
-							Похоже, ссылка для сброса пароля неполная или уже не подходит. Запросите новую и попробуйте ещё раз.
+							Похоже, ссылка для сброса пароля неполная или уже не подходит. Вернитесь на главную и попробуйте ещё раз.
 						</p>
 					</div>
-					<div className="reset-page-actions reset-page-actions-start">
+					<div className="reset-page-actions">
 						<button type="button" className="modal-btn-secondary" onClick={() => onGoHome()}>
 							На главную
-						</button>
-						<button type="button" className="modal-btn-secondary" onClick={() => onGoHome('resetRequest')}>
-							Запросить новую ссылку
 						</button>
 						<button type="button" className="modal-btn-primary" onClick={() => onGoHome('login')}>
 							Открыть вход
@@ -123,13 +120,6 @@ export default function ResetPasswordPage({
 					<div className="reset-page-actions">
 						<button type="button" className="modal-btn-secondary" onClick={() => onGoHome()}>
 							На главную
-						</button>
-						<button
-							type="button"
-							className="modal-btn-secondary"
-							onClick={() => onGoHome('resetRequest')}
-						>
-							Запросить новую ссылку
 						</button>
 						<button type="submit" className="modal-btn-primary" disabled={busy || !password || !confirmPassword}>
 							{busy ? 'Обновляем...' : 'Сменить пароль'}

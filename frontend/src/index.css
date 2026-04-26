@@ -2243,10 +2243,6 @@ html.theme-switching .theme-snapshot-overlay * {
 	justify-content: flex-end;
 }
 
-.reset-page-actions-start {
-	justify-content: flex-start;
-}
-
 .auth-actions {
 	margin-top: 4px;
 }
