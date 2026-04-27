@@ -1138,6 +1138,7 @@ export default function App() {
 					</p>
 				</div>
 				<div className="hero-actions">
+					<a className="primary-btn link-btn" href="#album-import">Импорт альбома</a>
 					<a className="ghost-btn link-btn" href="/" target="_blank" rel="noreferrer">Открыть пользовательский frontend</a>
 					<button className="ghost-btn" type="button" onClick={handleLogout}>Выйти</button>
 				</div>
@@ -1155,7 +1156,7 @@ export default function App() {
 
 			<section className="content-grid">
 				<div className="upload-stack">
-					<section className="panel upload-panel">
+					<section className="panel upload-panel album-import-panel" id="album-import">
 						<div className="panel-heading">
 							<div>
 								<span className="panel-kicker">Новая поставка</span>

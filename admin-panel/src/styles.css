@@ -210,6 +210,10 @@ img {
 	gap: 24px;
 }
 
+.album-import-panel {
+	order: -1;
+}
+
 .management-grid {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
