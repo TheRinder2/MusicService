@@ -1128,17 +1128,12 @@ export default function App() {
 
 	return (
 		<div className="admin-shell">
-			<header className="hero">
-				<div className="hero-copy">
+			<header className="admin-topbar">
+				<div className="topbar-brand">
 					<span className="eyebrow">BeatQuest Admin</span>
-					<h1>Редактируй каталог как живой продукт, а не как демо-таблицу</h1>
-					<p>
-						Админка теперь умеет не только загружать треки, но и поддерживать в порядке справочники,
-						фильтровать большой каталог, слушать превью и безопасно чистить пустые сущности.
-					</p>
+					<h1>Каталог музыки</h1>
 				</div>
-				<div className="hero-actions">
-					<a className="primary-btn link-btn" href="#album-import">Импорт альбома</a>
+				<div className="topbar-actions">
 					<a className="ghost-btn link-btn" href="/" target="_blank" rel="noreferrer">Открыть пользовательский frontend</a>
 					<button className="ghost-btn" type="button" onClick={handleLogout}>Выйти</button>
 				</div>
@@ -1154,9 +1149,83 @@ export default function App() {
 				<StatCard label="Жанров" value={overview?.genreCount ?? '—'} accent="linear-gradient(135deg, #54a0ff, #9c88ff)" />
 			</section>
 
-			<section className="content-grid">
-				<div className="upload-stack">
-					<section className="panel upload-panel">
+			<section className="upload-grid">
+				<section className="panel upload-panel album-import-panel" id="album-import">
+					<div className="panel-heading">
+						<div>
+							<span className="panel-kicker">Пакетный импорт</span>
+							<h2>Загрузить альбом</h2>
+						</div>
+						<span className="panel-badge">Одна обложка альбома + личные обложки треков</span>
+					</div>
+
+					<form className="form-grid" onSubmit={handleAlbumUpload}>
+						<SearchableSelectField
+							label="Артист"
+							value={albumUploadForm.artistName}
+							onChange={handleAlbumUploadArtistChange}
+							placeholder="Начни вводить имя артиста"
+							hint="Можно переиспользовать артиста из каталога или создать нового."
+							options={artistDatalistOptions}
+							required
+						/>
+						<SearchableSelectField
+							label="Альбом"
+							value={albumUploadForm.albumTitle}
+							onChange={handleAlbumUploadAlbumChange}
+							placeholder={selectedAlbumUploadArtist ? `Альбомы ${selectedAlbumUploadArtist.name}` : 'Название альбома'}
+							hint="Если альбом уже есть, год и градиент можно подтянуть автоматически."
+							options={batchAlbumOptions}
+							required
+						/>
+						<SearchableSelectField
+							label="Жанр"
+							value={albumUploadForm.genreName}
+							onChange={handleAlbumUploadGenreChange}
+							placeholder="Например, Electronic"
+							hint="Цветовую схему можно подтянуть из выбранного жанра."
+							options={genreDatalistOptions}
+							required
+						/>
+						<Field label="Год альбома">
+							<input className="text-input" type="number" min="1900" max="2100" value={albumUploadForm.year} onChange={(e) => setAlbumUploadValue('year', Number(e.target.value))} required />
+						</Field>
+						<Field label="Градиент">
+							<input className="text-input" type="number" min="0" max="11" value={albumUploadForm.gradient} onChange={(e) => setAlbumUploadValue('gradient', Number(e.target.value))} required />
+						</Field>
+						<Field label="Обложка альбома" hint="Обязательна и станет fallback для треков без личной картинки.">
+							<input className="file-input" type="file" accept="image/*" onChange={(e) => setAlbumUploadValue('albumCoverFile', e.target.files?.[0] ?? null)} required />
+						</Field>
+						<Field label="Аудиофайлы" hint="Можно выбрать сразу целый релиз; названия и номера подтянутся из имён файлов.">
+							<input className="file-input" type="file" accept="audio/*" multiple onChange={(e) => handleAlbumUploadAudioFilesChange(e.target.files)} required />
+						</Field>
+						<Field label="Обложки треков" hint="Связываются с треками по одинаковому имени файла без расширения.">
+							<input className="file-input" type="file" accept="image/*" multiple onChange={(e) => handleAlbumUploadTrackCoverFilesChange(e.target.files)} />
+						</Field>
+
+						<SelectionSummary artist={selectedAlbumUploadArtist} album={selectedAlbumUploadAlbum} genre={selectedAlbumUploadGenre} />
+
+						<div className="album-track-list">
+							<div className="album-track-list-header">
+								<strong>Треки для импорта</strong>
+								<span className="soft-chip">{albumUploadTracks.length || 0} файлов</span>
+							</div>
+							{albumUploadTracks.length ? albumUploadTracks.map((track, index) => (
+								<AlbumImportTrackRow
+									key={track.clientFileName}
+									track={track}
+									onChange={(key, value) => handleAlbumTrackDraftChange(index, key, value)}
+								/>
+							)) : <p className="muted-copy">Выбери аудиофайлы, и админка сразу соберёт список треков.</p>}
+						</div>
+
+						<button className="primary-btn wide" disabled={isUploadingAlbum || !albumUploadForm.audioFiles.length || !albumUploadForm.albumCoverFile}>
+							{isUploadingAlbum ? 'Загружаем альбом...' : 'Импортировать альбом'}
+						</button>
+					</form>
+				</section>
+
+				<section className="panel upload-panel">
 						<div className="panel-heading">
 							<div>
 								<span className="panel-kicker">Новая поставка</span>
@@ -1219,84 +1288,9 @@ export default function App() {
 							</button>
 						</form>
 					</section>
+			</section>
 
-					<section className="panel upload-panel album-import-panel" id="album-import">
-						<div className="panel-heading">
-							<div>
-								<span className="panel-kicker">Пакетный импорт</span>
-								<h2>Загрузить альбом</h2>
-							</div>
-							<span className="panel-badge">Одна обложка альбома + личные обложки треков</span>
-						</div>
-
-						<form className="form-grid" onSubmit={handleAlbumUpload}>
-							<SearchableSelectField
-								label="Артист"
-								value={albumUploadForm.artistName}
-								onChange={handleAlbumUploadArtistChange}
-								placeholder="Начни вводить имя артиста"
-								hint="Можно переиспользовать артиста из каталога или создать нового."
-								options={artistDatalistOptions}
-								required
-							/>
-							<SearchableSelectField
-								label="Альбом"
-								value={albumUploadForm.albumTitle}
-								onChange={handleAlbumUploadAlbumChange}
-								placeholder={selectedAlbumUploadArtist ? `Альбомы ${selectedAlbumUploadArtist.name}` : 'Название альбома'}
-								hint="Если альбом уже есть, год и градиент можно подтянуть автоматически."
-								options={batchAlbumOptions}
-								required
-							/>
-							<SearchableSelectField
-								label="Жанр"
-								value={albumUploadForm.genreName}
-								onChange={handleAlbumUploadGenreChange}
-								placeholder="Например, Electronic"
-								hint="Цветовую схему можно подтянуть из выбранного жанра."
-								options={genreDatalistOptions}
-								required
-							/>
-							<Field label="Год альбома">
-								<input className="text-input" type="number" min="1900" max="2100" value={albumUploadForm.year} onChange={(e) => setAlbumUploadValue('year', Number(e.target.value))} required />
-							</Field>
-							<Field label="Градиент">
-								<input className="text-input" type="number" min="0" max="11" value={albumUploadForm.gradient} onChange={(e) => setAlbumUploadValue('gradient', Number(e.target.value))} required />
-							</Field>
-							<Field label="Обложка альбома" hint="Обязательна и станет fallback для треков без личной картинки.">
-								<input className="file-input" type="file" accept="image/*" onChange={(e) => setAlbumUploadValue('albumCoverFile', e.target.files?.[0] ?? null)} required />
-							</Field>
-							<Field label="Аудиофайлы" hint="Можно выбрать сразу целый релиз; названия и номера подтянутся из имён файлов.">
-								<input className="file-input" type="file" accept="audio/*" multiple onChange={(e) => handleAlbumUploadAudioFilesChange(e.target.files)} required />
-							</Field>
-							<Field label="Обложки треков" hint="Связываются с треками по одинаковому имени файла без расширения.">
-								<input className="file-input" type="file" accept="image/*" multiple onChange={(e) => handleAlbumUploadTrackCoverFilesChange(e.target.files)} />
-							</Field>
-
-							<SelectionSummary artist={selectedAlbumUploadArtist} album={selectedAlbumUploadAlbum} genre={selectedAlbumUploadGenre} />
-
-							<div className="album-track-list">
-								<div className="album-track-list-header">
-									<strong>Треки для импорта</strong>
-									<span className="soft-chip">{albumUploadTracks.length || 0} файлов</span>
-								</div>
-								{albumUploadTracks.length ? albumUploadTracks.map((track, index) => (
-									<AlbumImportTrackRow
-										key={track.clientFileName}
-										track={track}
-										onChange={(key, value) => handleAlbumTrackDraftChange(index, key, value)}
-									/>
-								)) : <p className="muted-copy">Выбери аудиофайлы, и админка сразу соберёт список треков.</p>}
-							</div>
-
-							<button className="primary-btn wide" disabled={isUploadingAlbum || !albumUploadForm.audioFiles.length || !albumUploadForm.albumCoverFile}>
-								{isUploadingAlbum ? 'Загружаем альбом...' : 'Импортировать альбом'}
-							</button>
-						</form>
-					</section>
-				</div>
-
-				<section className="panel side-panel">
+			<section className="panel side-panel recent-panel">
 					<div className="panel-heading compact">
 						<div>
 							<span className="panel-kicker">Быстрый доступ</span>
@@ -1321,7 +1315,6 @@ export default function App() {
 						{!recentTracks.length && <p className="muted-copy">После загрузки свежие треки появятся здесь.</p>}
 					</div>
 				</section>
-			</section>
 
 			<section className="panel catalog-panel">
 				<div className="panel-heading">
