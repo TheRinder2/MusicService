@@ -1156,7 +1156,7 @@ export default function App() {
 
 			<section className="content-grid">
 				<div className="upload-stack">
-					<section className="panel upload-panel album-import-panel" id="album-import">
+					<section className="panel upload-panel">
 						<div className="panel-heading">
 							<div>
 								<span className="panel-kicker">Новая поставка</span>
@@ -1220,7 +1220,7 @@ export default function App() {
 						</form>
 					</section>
 
-					<section className="panel upload-panel">
+					<section className="panel upload-panel album-import-panel" id="album-import">
 						<div className="panel-heading">
 							<div>
 								<span className="panel-kicker">Пакетный импорт</span>
