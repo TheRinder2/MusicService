@@ -68,7 +68,7 @@ from seed import ensure_seed_data
 
 
 # Auth endpoints and user-library endpoints live together here while auth stays inside user-service.
-PASSWORD_RESET_MESSAGE = "If the account exists, a password reset link has been generated"
+PASSWORD_RESET_MESSAGE = "Если аккаунт существует, мы отправили письмо со ссылкой для сброса пароля"
 logger = logging.getLogger(__name__)
 
 
@@ -109,9 +109,9 @@ def to_playlist(playlist: Playlist) -> PlaylistResponse:
 def get_owned_playlist_or_error(playlist_id: int, current_user: User, db: Session) -> Playlist:
     playlist = db.execute(select(Playlist).options(selectinload(Playlist.tracks)).where(Playlist.id == playlist_id)).scalar_one_or_none()
     if playlist is None:
-        raise HTTPException(status_code=404, detail="Playlist not found")
+        raise HTTPException(status_code=404, detail="Плейлист не найден")
     if playlist.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="You can edit only your own playlists")
+        raise HTTPException(status_code=403, detail="Можно редактировать только свои плейлисты")
     return playlist
 
 
@@ -183,15 +183,15 @@ def get_refresh_session_or_error(db: Session, request: Request) -> tuple[AuthSes
     payload = decode_token(refresh_token, expected_type="refresh")
     session = db.execute(select(AuthSession).where(AuthSession.session_id == payload["sid"])).scalar_one_or_none()
     if session is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный refresh-токен")
     if session.revoked_at is not None or session.expires_at <= now_utc():
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный refresh-токен")
     if session.token_jti != payload["jti"] or session.refresh_token_hash != hash_token(refresh_token):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный refresh-токен")
 
     user = db.get(User, int(payload["sub"]))
     if user is None or session.user_id != user.id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный refresh-токен")
     return session, user, refresh_token
 
 
@@ -221,7 +221,7 @@ def get_or_create_demo_user(db: Session) -> User:
 def require_debug_auth_enabled() -> None:
     # TODO: Keep AUTH_DEBUG_ENABLED disabled in production before release.
     if not settings.auth_debug_enabled:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Не найдено")
 
 
 @asynccontextmanager
@@ -259,7 +259,7 @@ def health_check():
 def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     existing_user = db.execute(select(User).where((User.email == payload.email) | (User.username == payload.username))).scalar_one_or_none()
     if existing_user is not None:
-        raise HTTPException(status_code=409, detail="User already exists")
+        raise HTTPException(status_code=409, detail="Пользователь с таким email или именем пользователя уже существует")
 
     try:
         validate_password_strength(payload.password, email=str(payload.email), username=payload.username)
@@ -287,7 +287,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
 
     user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise HTTPException(status_code=401, detail="Неверный email или пароль")
     return issue_auth_response(db, user, request, response)
 
 
@@ -310,13 +310,13 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     except HTTPException as exc:
         clear_auth_cookies(response)
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
-            return MessageResponse(message="Logged out")
+            return MessageResponse(message="Вы вышли из аккаунта")
         raise
 
     session.revoked_at = now_utc()
     db.commit()
     clear_auth_cookies(response)
-    return MessageResponse(message="Logged out")
+    return MessageResponse(message="Вы вышли из аккаунта")
 
 
 @app.post("/auth/logout-all", response_model=MessageResponse)
@@ -325,7 +325,7 @@ def logout_all(request: Request, response: Response, current_user: User = Depend
     revoke_all_user_sessions(db, current_user.id)
     db.commit()
     clear_auth_cookies(response)
-    return MessageResponse(message="Logged out from all sessions")
+    return MessageResponse(message="Вы вышли на всех устройствах")
 
 
 @app.post("/auth/password-reset/request", response_model=PasswordResetRequestResponse)
@@ -377,11 +377,13 @@ def confirm_password_reset(payload: PasswordResetConfirmRequest, db: Session = D
             )
         ).scalar_one_or_none()
         if password_reset_token is None or password_reset_token.expires_at <= now_utc():
-            raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+            raise HTTPException(status_code=400, detail="Ссылка для сброса недействительна или уже истекла")
 
         user = db.get(User, password_reset_token.user_id)
         if user is None:
-            raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+            raise HTTPException(status_code=400, detail="Ссылка для сброса недействительна или уже истекла")
+        if verify_password(payload.password, user.password_hash):
+            raise HTTPException(status_code=422, detail="Новый пароль не должен совпадать со старым")
 
         validate_password_strength(payload.password, email=user.email, username=user.username)
     except ValueError as exc:
@@ -400,7 +402,7 @@ def confirm_password_reset(payload: PasswordResetConfirmRequest, db: Session = D
         .values(used_at=now_utc())
     )
     db.commit()
-    return MessageResponse(message="Password has been reset")
+    return MessageResponse(message="Пароль успешно изменён")
 
 
 @app.post("/auth/change-password", response_model=MessageResponse)
@@ -413,7 +415,9 @@ def change_password(
 ):
     enforce_csrf(request)
     if not verify_password(payload.currentPassword, current_user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise HTTPException(status_code=401, detail="Текущий пароль введён неверно")
+    if verify_password(payload.newPassword, current_user.password_hash):
+        raise HTTPException(status_code=422, detail="Новый пароль не должен совпадать со старым")
     try:
         validate_password_strength(payload.newPassword, email=current_user.email, username=current_user.username)
     except ValueError as exc:
@@ -423,7 +427,7 @@ def change_password(
     revoke_all_user_sessions(db, current_user.id)
     db.commit()
     clear_auth_cookies(response)
-    return MessageResponse(message="Password has been changed")
+    return MessageResponse(message="Пароль успешно изменён")
 
 
 @app.post("/auth/dev-login", response_model=TokenResponse)

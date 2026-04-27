@@ -70,13 +70,13 @@ def generate_csrf_token() -> str:
 def validate_password_strength(password: str, *, email: str | None = None, username: str | None = None) -> None:
     normalized = password.strip()
     if len(normalized) < settings.password_min_length:
-        raise ValueError(f"Password must be at least {settings.password_min_length} characters long")
+        raise ValueError(f"Пароль должен быть не короче {settings.password_min_length} символов")
     if normalized.lower() in TRIVIAL_PASSWORDS:
-        raise ValueError("Password is too easy to guess")
+        raise ValueError("Пароль слишком простой")
     if email and email.split("@", 1)[0].lower() in normalized.lower():
-        raise ValueError("Password must not contain your email")
+        raise ValueError("Пароль не должен содержать ваш email")
     if username and username.lower() in normalized.lower():
-        raise ValueError("Password must not contain your username")
+        raise ValueError("Пароль не должен содержать ваше имя пользователя")
 
 
 def create_access_token(user: User) -> tuple[str, datetime]:
@@ -109,10 +109,10 @@ def decode_token(token: str, *, expected_type: str) -> dict:
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from exc
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный токен") from exc
 
     if payload.get("type") != expected_type:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный токен")
     return payload
 
 
@@ -122,19 +122,19 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     if credentials is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Токен не передан")
 
     payload = decode_token(credentials.credentials, expected_type=TOKEN_TYPE_ACCESS)
     user = db.get(User, int(payload["sub"]))
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пользователь не найден")
     return user
 
 
 def get_refresh_token_from_request(request: Request) -> str:
     token = request.cookies.get(settings.refresh_cookie_name)
     if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh-токен не передан")
     return token
 
 
@@ -192,7 +192,7 @@ def enforce_csrf(request: Request) -> None:
     cookie_token = request.cookies.get(settings.csrf_cookie_name)
     header_token = request.headers.get(settings.csrf_header_name)
     if not cookie_token or not header_token or not hmac.compare_digest(cookie_token, header_token):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="CSRF validation failed")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Проверка CSRF не пройдена")
 
 
 def build_reset_url(reset_token: str) -> str:
@@ -221,7 +221,7 @@ def check_rate_limit(scope: str, identifier: str | None) -> None:
         while bucket and bucket[0] < window_start:
             bucket.popleft()
         if len(bucket) >= settings.auth_rate_limit_max_attempts:
-            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests")
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Слишком много запросов, попробуйте позже")
         bucket.append(now)
 
 

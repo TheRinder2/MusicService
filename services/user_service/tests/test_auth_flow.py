@@ -73,8 +73,8 @@ def test_login_rejects_invalid_credentials_without_revealing_email(client):
 
     assert wrong_password.status_code == 401
     assert unknown_email.status_code == 401
-    assert wrong_password.json()["detail"] == "Invalid credentials"
-    assert unknown_email.json()["detail"] == "Invalid credentials"
+    assert wrong_password.json()["detail"] == "Неверный email или пароль"
+    assert unknown_email.json()["detail"] == "Неверный email или пароль"
 
 
 def test_refresh_rotates_session_and_rejects_stale_refresh_token(client):
@@ -103,7 +103,7 @@ def test_logout_clears_auth_cookies(client):
     response = client.post("/auth/logout", headers=csrf_headers(client))
 
     assert response.status_code == 200
-    assert response.json()["message"] == "Logged out"
+    assert response.json()["message"] == "Вы вышли из аккаунта"
     assert not get_test_cookie(client, "beatquest_refresh_token")
     assert not get_test_cookie(client, "beatquest_csrf_token")
 
@@ -150,7 +150,7 @@ def test_password_reset_request_stays_neutral_when_mail_delivery_fails(client, m
     response = client.post("/auth/password-reset/request", json={"email": "alice@example.com"})
 
     assert response.status_code == 200
-    assert response.json()["message"].startswith("If the account exists")
+    assert response.json()["message"].startswith("Если аккаунт существует")
     assert response.json()["debugResetUrl"]
 
 
@@ -178,6 +178,7 @@ def test_change_password_requires_current_password_and_clears_cookies(client):
         json={"currentPassword": "wrong-password", "newPassword": "BrandNewPass123"},
     )
     assert failed.status_code == 401
+    assert failed.json()["detail"] == "Текущий пароль введён неверно"
 
     success = client.post(
         "/auth/change-password",
@@ -193,6 +194,31 @@ def test_change_password_requires_current_password_and_clears_cookies(client):
     mirror_auth_cookies(client)
     assert old_login.status_code == 401
     assert new_login.status_code == 200
+
+
+def test_password_reset_rejects_same_password(client):
+    register_user(client)
+    response = client.post("/auth/password-reset/request", json={"email": "alice@example.com"})
+    reset_token = extract_token(response.json()["debugResetUrl"])
+
+    confirm = client.post("/auth/password-reset/confirm", json={"token": reset_token, "password": "StrongPass123"})
+
+    assert confirm.status_code == 422
+    assert confirm.json()["detail"] == "Новый пароль не должен совпадать со старым"
+
+
+def test_change_password_rejects_same_password(client):
+    auth_response = register_user(client)
+    access_token = auth_response.json()["accessToken"]
+
+    response = client.post(
+        "/auth/change-password",
+        headers={**csrf_headers(client), "Authorization": f"Bearer {access_token}"},
+        json={"currentPassword": "StrongPass123", "newPassword": "StrongPass123"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Новый пароль не должен совпадать со старым"
 
 
 def test_cleanup_removes_expired_and_revoked_auth_artifacts(db_session):
