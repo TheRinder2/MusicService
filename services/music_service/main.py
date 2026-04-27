@@ -1,8 +1,10 @@
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import ValidationError
 from sqlalchemy import Select, delete, func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
 
@@ -12,6 +14,7 @@ from media import detect_audio_duration, sanitize_slug, upload_binary
 from models import Album, Artist, Genre, Track
 from schemas import (
     AdminAlbumOption,
+    AdminAlbumUploadManifest,
     AdminAlbumUpdateRequest,
     AdminArtistOption,
     AdminArtistUpdateRequest,
@@ -148,13 +151,31 @@ def normalize_required_text(value: str, field_name: str) -> str:
     return normalized
 
 
-def validate_admin_numeric_inputs(year: int, gradient: int, track_number: int) -> None:
+def validate_admin_numeric_inputs(year: int, gradient: int, track_number: int | None = None) -> None:
     if not 1900 <= year <= 2100:
         raise HTTPException(status_code=400, detail="Year must be between 1900 and 2100")
     if not 0 <= gradient <= 11:
         raise HTTPException(status_code=400, detail="Gradient must be between 0 and 11")
-    if not 1 <= track_number <= 999:
+    if track_number is not None and not 1 <= track_number <= 999:
         raise HTTPException(status_code=400, detail="Track number must be between 1 and 999")
+
+
+def normalize_admin_release_inputs(
+    artist_name: str,
+    album_title: str,
+    genre_name: str,
+    year: int,
+    gradient: int,
+) -> tuple[str, str, str]:
+    normalized_artist_name = normalize_required_text(artist_name, "Artist name")
+    normalized_album_title = normalize_required_text(album_title, "Album title")
+    normalized_genre_name = normalize_required_text(genre_name, "Genre name")
+    validate_admin_numeric_inputs(year, gradient)
+    return normalized_artist_name, normalized_album_title, normalized_genre_name
+
+
+def is_sqlite_database() -> bool:
+    return settings.database_url.startswith("sqlite")
 
 
 def apply_track_filters(
@@ -190,6 +211,8 @@ def apply_track_filters(
 
 
 def sync_track_sequence(db: Session) -> None:
+    if is_sqlite_database():
+        return
     db.execute(text("SELECT setval('tracks_id_seq', COALESCE((SELECT MAX(id) FROM tracks), 1))"))
 
 
@@ -313,6 +336,141 @@ def cleanup_orphan_catalog_entities(
             db.delete(album)
 
     db.flush()
+
+
+def parse_album_upload_manifest(manifest: str) -> AdminAlbumUploadManifest:
+    try:
+        raw_manifest = json.loads(manifest)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid manifest JSON: {exc.msg}") from exc
+
+    try:
+        return AdminAlbumUploadManifest.model_validate(raw_manifest)
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=exc.errors()) from exc
+
+
+def normalize_filename(name: str, field_name: str) -> str:
+    normalized = (name or "").strip()
+    if not normalized:
+        raise HTTPException(status_code=400, detail=f"{field_name} must have a filename")
+    return normalized
+
+
+def normalize_file_stem(name: str, field_name: str) -> str:
+    filename = normalize_filename(name, field_name)
+    stem = Path(filename).stem.strip().casefold()
+    if not stem:
+        raise HTTPException(status_code=400, detail=f"{field_name} must have a valid filename")
+    return stem
+
+
+def map_upload_files_by_filename(upload_files: list[UploadFile], field_name: str) -> dict[str, UploadFile]:
+    mapped_files: dict[str, UploadFile] = {}
+    for upload_file in upload_files:
+        filename = normalize_filename(upload_file.filename or "", field_name)
+        key = filename.casefold()
+        if key in mapped_files:
+            raise HTTPException(status_code=400, detail=f"Duplicate {field_name.lower()} filename: {filename}")
+        mapped_files[key] = upload_file
+    return mapped_files
+
+
+def map_upload_files_by_stem(upload_files: list[UploadFile], field_name: str) -> dict[str, UploadFile]:
+    mapped_files: dict[str, UploadFile] = {}
+    for upload_file in upload_files:
+        filename = normalize_filename(upload_file.filename or "", field_name)
+        key = normalize_file_stem(filename, field_name)
+        if key in mapped_files:
+            raise HTTPException(status_code=400, detail=f"Duplicate {field_name.lower()} stem: {filename}")
+        mapped_files[key] = upload_file
+    return mapped_files
+
+
+async def read_upload_bytes(upload_file: UploadFile, field_name: str) -> bytes:
+    content = await upload_file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail=f"{field_name} is empty")
+    return content
+
+
+def detect_upload_duration(upload_file: UploadFile, audio_bytes: bytes) -> int:
+    try:
+        return detect_audio_duration(upload_file.filename or "track.bin", audio_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Unable to read audio metadata: {exc}") from exc
+
+
+def prepare_catalog_entities(
+    db: Session,
+    artist_name: str,
+    album_title: str,
+    genre_name: str,
+    year: int,
+    gradient: int,
+) -> tuple[Artist, Genre, Album]:
+    artist = get_or_create_artist(db, artist_name, gradient)
+    genre = get_or_create_genre(db, genre_name, gradient)
+    album = get_or_create_album(db, album_title, artist.id, year, gradient)
+    return artist, genre, album
+
+
+def build_upload_key(base_path: str, slug: str, filename: str | None, fallback_extension: str) -> str:
+    extension = Path(filename or "").suffix or fallback_extension
+    return f"{base_path}/{slug}{extension}"
+
+
+def upload_media_asset(
+    base_path: str,
+    slug: str,
+    filename: str | None,
+    content: bytes,
+    content_type: str | None,
+    fallback_extension: str,
+) -> str:
+    return upload_binary(
+        build_upload_key(base_path, slug, filename, fallback_extension),
+        content,
+        content_type,
+    )
+
+
+def apply_album_artwork(album: Album, artist: Artist, album_cover_key: str | None) -> None:
+    if not album_cover_key:
+        return
+    album.cover_path = album_cover_key
+    if artist.cover_path is None:
+        artist.cover_path = album_cover_key
+
+
+def create_track_record(
+    db: Session,
+    *,
+    title: str,
+    duration_sec: int,
+    gradient: int,
+    audio_path: str,
+    cover_path: str | None,
+    track_number: int,
+    artist_id: int,
+    album_id: int,
+    genre_id: int,
+) -> Track:
+    track = Track(
+        title=title,
+        duration_sec=duration_sec,
+        plays_count=0,
+        gradient=gradient,
+        audio_path=audio_path,
+        cover_path=cover_path,
+        track_number=track_number,
+        artist_id=artist_id,
+        album_id=album_id,
+        genre_id=genre_id,
+    )
+    db.add(track)
+    db.flush()
+    return track
 
     for artist_id in tracked_artist_ids:
         artist = db.get(Artist, artist_id)
@@ -751,54 +909,57 @@ async def upload_track(
     db: Session = Depends(get_db),
 ):
     normalized_title = normalize_required_text(title, "Title")
-    normalized_artist_name = normalize_required_text(artist_name, "Artist name")
-    normalized_album_title = normalize_required_text(album_title, "Album title")
-    normalized_genre_name = normalize_required_text(genre_name, "Genre name")
+    normalized_artist_name, normalized_album_title, normalized_genre_name = normalize_admin_release_inputs(
+        artist_name,
+        album_title,
+        genre_name,
+        year,
+        gradient,
+    )
     validate_admin_numeric_inputs(year, gradient, track_number)
 
-    audio_bytes = await audio_file.read()
-    if not audio_bytes:
-        raise HTTPException(status_code=400, detail="Audio file is empty")
+    audio_bytes = await read_upload_bytes(audio_file, "Audio file")
+    duration_sec = detect_upload_duration(audio_file, audio_bytes)
 
-    try:
-        duration_sec = detect_audio_duration(audio_file.filename or "track.bin", audio_bytes)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Unable to read audio metadata: {exc}") from exc
-
-    artist = get_or_create_artist(db, normalized_artist_name, gradient)
+    artist, genre, album = prepare_catalog_entities(
+        db,
+        normalized_artist_name,
+        normalized_album_title,
+        normalized_genre_name,
+        year,
+        gradient,
+    )
     ensure_track_not_duplicate(db, normalized_title, artist.id)
-    genre = get_or_create_genre(db, normalized_genre_name, gradient)
-    album = get_or_create_album(db, normalized_album_title, artist.id, year, gradient)
 
     track_slug = sanitize_slug(f"{normalized_artist_name}-{normalized_album_title}-{normalized_title}")
-    audio_extension = Path(audio_file.filename or "track.bin").suffix or ".bin"
-    cover_extension = Path(cover_file.filename).suffix if cover_file and cover_file.filename else ".jpg"
-
-    audio_key = upload_binary(
-        f"audio/uploads/{track_slug}{audio_extension}",
+    audio_key = upload_media_asset(
+        "audio/uploads",
+        track_slug,
+        audio_file.filename,
         audio_bytes,
         audio_file.content_type,
+        ".bin",
     )
 
     cover_key = None
     if cover_file is not None:
         cover_bytes = await cover_file.read()
         if cover_bytes:
-            cover_key = upload_binary(
-                f"covers/uploads/{track_slug}{cover_extension}",
+            cover_key = upload_media_asset(
+                "covers/uploads",
+                track_slug,
+                cover_file.filename,
                 cover_bytes,
                 cover_file.content_type,
+                ".jpg",
             )
 
-    if cover_key:
-        album.cover_path = cover_key
-        if artist.cover_path is None:
-            artist.cover_path = cover_key
+    apply_album_artwork(album, artist, cover_key)
 
-    track = Track(
+    track = create_track_record(
+        db,
         title=normalized_title,
         duration_sec=duration_sec,
-        plays_count=0,
         gradient=gradient,
         audio_path=audio_key,
         cover_path=cover_key,
@@ -807,7 +968,6 @@ async def upload_track(
         album_id=album.id,
         genre_id=genre.id,
     )
-    db.add(track)
     sync_track_sequence(db)
     db.commit()
 
@@ -817,3 +977,152 @@ async def upload_track(
         .where(Track.id == track.id)
     ).scalar_one()
     return to_track_response(created_track)
+
+
+@app.post("/admin/upload-album", response_model=list[TrackResponse], status_code=status.HTTP_201_CREATED)
+async def upload_album(
+    artist_name: str = Form(...),
+    album_title: str = Form(...),
+    genre_name: str = Form(...),
+    year: int = Form(...),
+    gradient: int = Form(0),
+    manifest: str = Form(...),
+    album_cover_file: UploadFile = File(...),
+    audio_files: list[UploadFile] = File(...),
+    track_cover_files: list[UploadFile] = File(default=[]),
+    _admin: None = Depends(require_admin_token),
+    db: Session = Depends(get_db),
+):
+    normalized_artist_name, normalized_album_title, normalized_genre_name = normalize_admin_release_inputs(
+        artist_name,
+        album_title,
+        genre_name,
+        year,
+        gradient,
+    )
+    parsed_manifest = parse_album_upload_manifest(manifest)
+    if len(parsed_manifest.tracks) != len(audio_files):
+        raise HTTPException(status_code=400, detail="Manifest tracks count must match audio_files count")
+
+    audio_files_by_name = map_upload_files_by_filename(audio_files, "Audio file")
+    track_cover_files_by_stem = map_upload_files_by_stem(track_cover_files, "Track cover file")
+    album_cover_bytes = await read_upload_bytes(album_cover_file, "Album cover file")
+
+    artist, genre, album = prepare_catalog_entities(
+        db,
+        normalized_artist_name,
+        normalized_album_title,
+        normalized_genre_name,
+        year,
+        gradient,
+    )
+
+    seen_batch_titles: set[str] = set()
+    matched_cover_stems: set[str] = set()
+    prepared_tracks: list[dict[str, object]] = []
+
+    for track_payload in parsed_manifest.tracks:
+        normalized_title = normalize_required_text(track_payload.title, "Track title")
+        validate_admin_numeric_inputs(year, gradient, track_payload.trackNumber)
+        batch_key = normalized_title.casefold()
+        if batch_key in seen_batch_titles:
+            raise HTTPException(status_code=409, detail=f"Duplicate track title in album import: {normalized_title}")
+        seen_batch_titles.add(batch_key)
+
+        audio_file_name = normalize_filename(track_payload.clientFileName, "Manifest track")
+        audio_upload = audio_files_by_name.get(audio_file_name.casefold())
+        if audio_upload is None:
+            raise HTTPException(status_code=400, detail=f"Audio file not provided for manifest entry: {audio_file_name}")
+
+        ensure_track_not_duplicate(db, normalized_title, artist.id)
+
+        audio_bytes = await read_upload_bytes(audio_upload, f"Audio file {audio_file_name}")
+        duration_sec = detect_upload_duration(audio_upload, audio_bytes)
+
+        track_stem = normalize_file_stem(audio_file_name, "Manifest track")
+        track_cover_upload = track_cover_files_by_stem.get(track_stem)
+        if track_cover_upload is not None:
+            matched_cover_stems.add(track_stem)
+
+        prepared_tracks.append(
+            {
+                "title": normalized_title,
+                "track_number": track_payload.trackNumber,
+                "audio_upload": audio_upload,
+                "audio_bytes": audio_bytes,
+                "duration_sec": duration_sec,
+                "cover_upload": track_cover_upload,
+            }
+        )
+
+    unmatched_track_covers = sorted(set(track_cover_files_by_stem) - matched_cover_stems)
+    if unmatched_track_covers:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Track cover files do not match any audio file: {', '.join(unmatched_track_covers)}",
+        )
+
+    album_slug = sanitize_slug(f"{normalized_artist_name}-{normalized_album_title}")
+    album_cover_key = upload_media_asset(
+        "covers/albums/uploads",
+        album_slug,
+        album_cover_file.filename,
+        album_cover_bytes,
+        album_cover_file.content_type,
+        ".jpg",
+    )
+    apply_album_artwork(album, artist, album_cover_key)
+
+    created_track_ids: list[int] = []
+    for prepared_track in prepared_tracks:
+        track_title = prepared_track["title"]
+        track_slug = sanitize_slug(f"{normalized_artist_name}-{normalized_album_title}-{track_title}")
+
+        audio_upload = prepared_track["audio_upload"]
+        audio_key = upload_media_asset(
+            "audio/uploads",
+            track_slug,
+            audio_upload.filename,
+            prepared_track["audio_bytes"],
+            audio_upload.content_type,
+            ".bin",
+        )
+
+        track_cover_upload = prepared_track["cover_upload"]
+        track_cover_key = None
+        if track_cover_upload is not None:
+            track_cover_bytes = await track_cover_upload.read()
+            if track_cover_bytes:
+                track_cover_key = upload_media_asset(
+                    "covers/tracks/uploads",
+                    track_slug,
+                    track_cover_upload.filename,
+                    track_cover_bytes,
+                    track_cover_upload.content_type,
+                    ".jpg",
+                )
+
+        created_track = create_track_record(
+            db,
+            title=track_title,
+            duration_sec=prepared_track["duration_sec"],
+            gradient=gradient,
+            audio_path=audio_key,
+            cover_path=track_cover_key,
+            track_number=prepared_track["track_number"],
+            artist_id=artist.id,
+            album_id=album.id,
+            genre_id=genre.id,
+        )
+        created_track_ids.append(created_track.id)
+
+    sync_track_sequence(db)
+    db.commit()
+
+    created_tracks = db.execute(
+        select(Track)
+        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .where(Track.id.in_(created_track_ids))
+        .order_by(Track.track_number.asc(), Track.id.asc())
+    ).scalars().all()
+    return [to_track_response(track) for track in created_tracks]
