@@ -205,6 +205,11 @@ img {
 	align-items: start;
 }
 
+.upload-stack {
+	display: grid;
+	gap: 24px;
+}
+
 .management-grid {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -466,6 +471,57 @@ select.text-input option {
 	gap: 14px;
 }
 
+.album-track-list {
+	display: grid;
+	gap: 12px;
+	padding: 16px;
+	border-radius: 22px;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.album-track-list-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+}
+
+.album-track-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1.8fr) minmax(180px, 1fr) 120px auto;
+	gap: 12px;
+	align-items: center;
+	padding: 12px 14px;
+	border-radius: 18px;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.album-track-meta {
+	display: grid;
+	gap: 4px;
+}
+
+.album-track-meta strong,
+.album-track-meta span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.album-track-meta span {
+	color: var(--muted);
+}
+
+.cover-chip-found {
+	background: rgba(29, 209, 161, 0.14);
+}
+
+.cover-chip-fallback {
+	background: rgba(255, 209, 102, 0.12);
+}
+
 .recent-item,
 .track-card,
 .directory-card {
@@ -632,7 +688,8 @@ select.text-input option {
 	.stats-grid,
 	.content-grid,
 	.form-grid,
-	.selection-summary {
+	.selection-summary,
+	.album-track-row {
 		grid-template-columns: 1fr;
 	}
 }
