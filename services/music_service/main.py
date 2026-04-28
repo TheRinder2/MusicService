@@ -339,6 +339,7 @@ def cleanup_orphan_catalog_entities(
 
 
 def parse_album_upload_manifest(manifest: str) -> AdminAlbumUploadManifest:
+    # The manifest is the only reliable way to preserve edited titles and track numbers from the admin UI.
     try:
         raw_manifest = json.loads(manifest)
     except json.JSONDecodeError as exc:
@@ -377,6 +378,7 @@ def map_upload_files_by_filename(upload_files: list[UploadFile], field_name: str
 
 
 def map_upload_files_by_stem(upload_files: list[UploadFile], field_name: str) -> dict[str, UploadFile]:
+    # Track covers intentionally match audio by stem so .flac + .jpg and .mp3 + .webp both work.
     mapped_files: dict[str, UploadFile] = {}
     for upload_file in upload_files:
         filename = normalize_filename(upload_file.filename or "", field_name)
