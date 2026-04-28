@@ -158,7 +158,7 @@ def main() -> int:
         print(f"Import root not found: {IMPORT_ROOT}")
         return 1
 
-    album_dirs = sorted(path for path in IMPORT_ROOT.iterdir() if path.is_dir())
+    album_dirs = sorted(path for path in IMPORT_ROOT.iterdir() if path.is_dir() and not path.name.startswith("_"))
     if not album_dirs:
         print(f"No album directories found in {IMPORT_ROOT}")
         return 1
