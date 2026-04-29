@@ -2,6 +2,7 @@ import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { HeartIcon, NoteIcon, SparkleIcon, ClockIcon, GridIcon, ListIcon, CheckIcon } from '../Icons';
+import { formatCountRu, pluralizeRu } from '../../utils/plural';
 
 const STATS_DEF = [
 	{ label: 'Треков прослушано', value: '1 248', icon: NoteIcon },
@@ -50,11 +51,11 @@ export default function ProfileView({
 					<h1 className="profile-name">{profile?.displayName ?? 'User'}</h1>
 					<p className="profile-username">{profile?.handle ?? '@user'} · Присоединился в {profile?.joinedYear ?? 2024}</p>
 					<div className="profile-hero-stats">
-						<span><b>{likedList.length}</b> любимых</span>
+						<span><b>{likedList.length}</b> {pluralizeRu(likedList.length, 'любимый', 'любимых', 'любимых')}</span>
 						<span className="profile-stat-sep">·</span>
-						<span><b>{playlists.length}</b> плейлистов</span>
+						<span><b>{playlists.length}</b> {pluralizeRu(playlists.length, 'плейлист', 'плейлиста', 'плейлистов')}</span>
 						<span className="profile-stat-sep">·</span>
-						<span><b>{followedList.length}</b> подписок</span>
+						<span><b>{followedList.length}</b> {pluralizeRu(followedList.length, 'подписка', 'подписки', 'подписок')}</span>
 						<span className="profile-stat-sep">·</span>
 						<span><b>1 248</b> прослушиваний</span>
 					</div>
@@ -113,7 +114,7 @@ export default function ProfileView({
 										</div>
 									</div>
 									<span className="album-card-title">{artist.name}</span>
-									<span className="album-card-artist">{artist.followers} слушателей</span>
+									<span className="album-card-artist">{formatCountRu(artist.followers, 'слушатель', 'слушателя', 'слушателей')}</span>
 								</div>
 								{/* Кнопка отписки */}
 								<button
@@ -161,7 +162,7 @@ export default function ProfileView({
 								<AlbumArt gradientIndex={pl.gradient} size="2xl" imageUrl={pl.coverUrl} />
 							</div>
 							<span className="album-card-title">{pl.name}</span>
-							<span className="album-card-artist">{pl.tracks?.length ?? pl.trackCount} треков</span>
+							<span className="album-card-artist">{formatCountRu(pl.tracks?.length ?? pl.trackCount, 'трек', 'трека', 'треков')}</span>
 						</div>
 					))}
 				</div>

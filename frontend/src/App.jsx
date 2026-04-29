@@ -17,7 +17,7 @@ import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
 import AuthModal from './components/AuthModal';
 import ResetPasswordPage from './components/ResetPasswordPage';
-import { api } from './api/client';
+import { api, clearCsrfToken, hasCsrfToken } from './api/client';
 
 
 const AUTH_DEBUG_ENABLED = String(import.meta.env.VITE_AUTH_DEBUG || '').toLowerCase() === 'true';
@@ -300,30 +300,30 @@ export default function App() {
 	}, []);
 
 	const loadPublicData = useCallback(async () => {
-		const [home, tracks, albumList, artistList, genreList] = await Promise.all([
+		const [home, catalogTracks, albumList, artistList, genreList] = await Promise.all([
 			api.musicHome(),
-			api.tracks('limit=100&sort=popular'),
+			api.tracks('limit=500&sort=title'),
 			api.albums('limit=50'),
 			api.artists('limit=30'),
 			api.genres(),
 		]);
 
-		const hydratedAlbums = withAlbumTracks(albumList, tracks);
-		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, tracks);
+		const hydratedAlbums = withAlbumTracks(albumList, catalogTracks);
+		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, catalogTracks);
 
 		setHomeData({ ...home, featuredAlbums: hydratedHomeAlbums });
-		setAllTracks(tracks);
+		setAllTracks(catalogTracks);
 		setAlbums(hydratedAlbums);
 		setArtists(artistList);
 		setGenres(genreList);
-		setQueue(tracks.slice(0, 15));
+		setQueue(catalogTracks.slice(0, 15));
 		setCurrentTrack((prev) => {
-			if (!tracks.length) return null;
-			if (!prev) return tracks[0];
-			return tracks.find((track) => track.id === prev.id) ?? tracks[0];
+			if (!catalogTracks.length) return null;
+			if (!prev) return catalogTracks[0];
+			return catalogTracks.find((track) => track.id === prev.id) ?? catalogTracks[0];
 		});
 
-		return { tracks };
+		return { tracks: catalogTracks };
 	}, []);
 
 	const loadPrivateData = useCallback(async (token, options = {}) => {
@@ -348,6 +348,10 @@ export default function App() {
 	}, [hydrateAndSetPlaylists]);
 
 	const restoreSession = useCallback(async (tracksOverride = tracksRef.current) => {
+		if (!hasCsrfToken()) {
+			sessionUnavailableRef.current = true;
+			return null;
+		}
 		try {
 			const authResponse = await api.refresh();
 			sessionUnavailableRef.current = false;
@@ -356,8 +360,9 @@ export default function App() {
 			await loadPrivateData(authResponse.accessToken, { user: authResponse.user, tracks: tracksOverride });
 			return authResponse.accessToken;
 		} catch (error) {
-			if (error?.status === 401) {
+			if (error?.status === 401 || error?.status === 403) {
 				sessionUnavailableRef.current = true;
+				clearCsrfToken();
 			}
 			throw error;
 		}
@@ -392,7 +397,8 @@ export default function App() {
 		let token = authToken;
 
 		if (!token) {
-			if (sessionUnavailableRef.current) {
+			if (sessionUnavailableRef.current || !hasCsrfToken()) {
+				sessionUnavailableRef.current = true;
 				openAuthModal(screen, task, message);
 				return null;
 			}
@@ -432,9 +438,14 @@ export default function App() {
 		setBootstrapError('');
 		try {
 			const publicData = await loadPublicData();
-			try {
-				await restoreSession(publicData.tracks);
-			} catch {
+			if (hasCsrfToken()) {
+				try {
+					await restoreSession(publicData.tracks);
+				} catch {
+					sessionUnavailableRef.current = true;
+					clearPrivateData();
+				}
+			} else {
 				sessionUnavailableRef.current = true;
 				clearPrivateData();
 			}
@@ -456,16 +467,21 @@ export default function App() {
 			return;
 		}
 
+		const controller = new AbortController();
 		const timeout = setTimeout(async () => {
 			try {
-				const result = await api.search(searchQuery.trim());
+				const result = await api.search(searchQuery.trim(), { signal: controller.signal });
 				setSearchResults(result);
-			} catch {
+			} catch (error) {
+				if (error?.name === 'AbortError') return;
 				showToast('Поиск временно недоступен', 'info');
 			}
 		}, 250);
 
-		return () => clearTimeout(timeout);
+		return () => {
+			clearTimeout(timeout);
+			controller.abort();
+		};
 	}, [searchQuery, showToast]);
 
 	useLayoutEffect(() => {
@@ -931,6 +947,7 @@ export default function App() {
 						activeView={currentNav.view}
 						navData={currentNav.data}
 						onSearch={handleSearch}
+						searchQuery={searchQuery}
 						canGoBack={canGoBack}
 						onGoBack={goBack}
 						onOpenProfile={openProfile}

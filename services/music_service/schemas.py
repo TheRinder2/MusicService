@@ -53,6 +53,24 @@ class AdminTrackResponse(TrackResponse):
     year: int
 
 
+class AdminAlbumUploadTrackManifest(BaseModel):
+    clientFileName: str
+    title: str
+    trackNumber: int = Field(ge=1, le=999)
+
+    @field_validator("clientFileName", "title")
+    @classmethod
+    def validate_text_fields(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Field cannot be empty")
+        return normalized
+
+
+class AdminAlbumUploadManifest(BaseModel):
+    tracks: list[AdminAlbumUploadTrackManifest] = Field(min_length=1)
+
+
 class AdminArtistOption(BaseModel):
     id: int
     name: str

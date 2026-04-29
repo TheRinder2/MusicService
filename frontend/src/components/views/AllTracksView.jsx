@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import TrackRow from '../TrackRow';
+import { formatCountRu } from '../../utils/plural';
 
 const SORT_OPTIONS = [
 	{ id: 'default', label: 'По умолчанию' },
@@ -76,7 +77,7 @@ export default function AllTracksView({ currentTrack, isPlaying, onPlay, likedTr
 			</div>
 
 			{/* ── Счётчик ── */}
-			<p className="all-tracks-count">{visibleTracks.length} треков</p>
+			<p className="all-tracks-count">{formatCountRu(visibleTracks.length, 'трек', 'трека', 'треков')}</p>
 
 			{/* ── Таблица ── */}
 			{visibleTracks.length === 0 ? (
