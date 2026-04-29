@@ -300,30 +300,30 @@ export default function App() {
 	}, []);
 
 	const loadPublicData = useCallback(async () => {
-		const [home, tracks, albumList, artistList, genreList] = await Promise.all([
+		const [home, catalogTracks, albumList, artistList, genreList] = await Promise.all([
 			api.musicHome(),
-			api.tracks('limit=100&sort=popular'),
+			api.tracks('limit=500&sort=title'),
 			api.albums('limit=50'),
 			api.artists('limit=30'),
 			api.genres(),
 		]);
 
-		const hydratedAlbums = withAlbumTracks(albumList, tracks);
-		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, tracks);
+		const hydratedAlbums = withAlbumTracks(albumList, catalogTracks);
+		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, catalogTracks);
 
 		setHomeData({ ...home, featuredAlbums: hydratedHomeAlbums });
-		setAllTracks(tracks);
+		setAllTracks(catalogTracks);
 		setAlbums(hydratedAlbums);
 		setArtists(artistList);
 		setGenres(genreList);
-		setQueue(tracks.slice(0, 15));
+		setQueue(catalogTracks.slice(0, 15));
 		setCurrentTrack((prev) => {
-			if (!tracks.length) return null;
-			if (!prev) return tracks[0];
-			return tracks.find((track) => track.id === prev.id) ?? tracks[0];
+			if (!catalogTracks.length) return null;
+			if (!prev) return catalogTracks[0];
+			return catalogTracks.find((track) => track.id === prev.id) ?? catalogTracks[0];
 		});
 
-		return { tracks };
+		return { tracks: catalogTracks };
 	}, []);
 
 	const loadPrivateData = useCallback(async (token, options = {}) => {
@@ -467,16 +467,21 @@ export default function App() {
 			return;
 		}
 
+		const controller = new AbortController();
 		const timeout = setTimeout(async () => {
 			try {
-				const result = await api.search(searchQuery.trim());
+				const result = await api.search(searchQuery.trim(), { signal: controller.signal });
 				setSearchResults(result);
-			} catch {
+			} catch (error) {
+				if (error?.name === 'AbortError') return;
 				showToast('Поиск временно недоступен', 'info');
 			}
 		}, 250);
 
-		return () => clearTimeout(timeout);
+		return () => {
+			clearTimeout(timeout);
+			controller.abort();
+		};
 	}, [searchQuery, showToast]);
 
 	useLayoutEffect(() => {

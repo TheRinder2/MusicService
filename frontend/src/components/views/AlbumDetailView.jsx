@@ -7,7 +7,7 @@ export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay
 	if (!album) return <div className="empty-state"><p>Альбом не найден</p></div>;
 
 	// Треки этого альбома
-	const albumTracks = allTracks.filter(t => t.album === album.title);
+	const albumTracks = allTracks.filter((track) => track.albumId === album.id);
 	const totalSec = albumTracks.reduce((acc, t) => acc + (t.durationSec ?? 0), 0);
 	const totalMin = Math.floor(totalSec / 60);
 

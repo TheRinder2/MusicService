@@ -151,10 +151,10 @@ export const api = {
 			headers: getAuthHeaders(token),
 		}),
 	musicHome: () => request("/music/home"),
-	tracks: (params = "") => request(`/music/tracks${params ? `?${params}` : ""}`),
+	tracks: (params = "", options = {}) => request(`/music/tracks${params ? `?${params}` : ""}`, options),
 	albums: (params = "") => request(`/music/albums${params ? `?${params}` : ""}`),
 	artists: (params = "") => request(`/music/artists${params ? `?${params}` : ""}`),
 	genres: () => request("/music/genres"),
-	search: (query) => request(`/music/search?q=${encodeURIComponent(query)}`),
+	search: (query, options = {}) => request(`/music/search?q=${encodeURIComponent(query)}`, options),
 	recommendations: (userId) => request(`/recommendations/${userId}`),
 };

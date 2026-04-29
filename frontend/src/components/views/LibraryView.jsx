@@ -105,7 +105,7 @@ export default function LibraryView({
 								<button className="icon-btn library-play" title="Воспроизвести" aria-label={`Воспроизвести альбом ${al.title}`}
 									onClick={e => {
 										e.stopPropagation();
-										const t = allTracks.filter(t => t.album === al.title);
+										const t = allTracks.filter((track) => track.albumId === al.id);
 										if (t.length) onPlay(t[0], t);
 									}}>
 									<PlayIcon size={18} />
