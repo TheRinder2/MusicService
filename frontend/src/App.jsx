@@ -17,7 +17,7 @@ import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
 import AuthModal from './components/AuthModal';
 import ResetPasswordPage from './components/ResetPasswordPage';
-import { api } from './api/client';
+import { api, clearCsrfToken, hasCsrfToken } from './api/client';
 
 
 const AUTH_DEBUG_ENABLED = String(import.meta.env.VITE_AUTH_DEBUG || '').toLowerCase() === 'true';
@@ -348,6 +348,10 @@ export default function App() {
 	}, [hydrateAndSetPlaylists]);
 
 	const restoreSession = useCallback(async (tracksOverride = tracksRef.current) => {
+		if (!hasCsrfToken()) {
+			sessionUnavailableRef.current = true;
+			return null;
+		}
 		try {
 			const authResponse = await api.refresh();
 			sessionUnavailableRef.current = false;
@@ -356,8 +360,9 @@ export default function App() {
 			await loadPrivateData(authResponse.accessToken, { user: authResponse.user, tracks: tracksOverride });
 			return authResponse.accessToken;
 		} catch (error) {
-			if (error?.status === 401) {
+			if (error?.status === 401 || error?.status === 403) {
 				sessionUnavailableRef.current = true;
+				clearCsrfToken();
 			}
 			throw error;
 		}
@@ -392,7 +397,8 @@ export default function App() {
 		let token = authToken;
 
 		if (!token) {
-			if (sessionUnavailableRef.current) {
+			if (sessionUnavailableRef.current || !hasCsrfToken()) {
+				sessionUnavailableRef.current = true;
 				openAuthModal(screen, task, message);
 				return null;
 			}
@@ -432,9 +438,14 @@ export default function App() {
 		setBootstrapError('');
 		try {
 			const publicData = await loadPublicData();
-			try {
-				await restoreSession(publicData.tracks);
-			} catch {
+			if (hasCsrfToken()) {
+				try {
+					await restoreSession(publicData.tracks);
+				} catch {
+					sessionUnavailableRef.current = true;
+					clearPrivateData();
+				}
+			} else {
 				sessionUnavailableRef.current = true;
 				clearPrivateData();
 			}
@@ -931,6 +942,7 @@ export default function App() {
 						activeView={currentNav.view}
 						navData={currentNav.data}
 						onSearch={handleSearch}
+						searchQuery={searchQuery}
 						canGoBack={canGoBack}
 						onGoBack={goBack}
 						onOpenProfile={openProfile}

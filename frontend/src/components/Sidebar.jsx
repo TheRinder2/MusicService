@@ -1,5 +1,6 @@
 import { HomeIcon, SearchIcon, LibraryIcon, HeartIcon, PlusIcon, NoteIcon } from './Icons';
 import AlbumArt from './AlbumArt';
+import { formatCountRu } from '../utils/plural';
 
 const navItems = [
 	{ id: 'home', label: 'Главная', Icon: HomeIcon },
@@ -25,6 +26,7 @@ export default function Sidebar({ activeView, onViewChange, playlists = [], onOp
 						key={id}
 						className={`nav-item ${activeView === id ? 'active' : ''}`}
 						onClick={() => onViewChange(id)}
+						aria-label={label}
 					>
 						<Icon size={22} />
 						<span>{label}</span>
@@ -38,7 +40,7 @@ export default function Sidebar({ activeView, onViewChange, playlists = [], onOp
 			<div className="sidebar-section">
 				<div className="sidebar-section-header">
 					<span>Плейлисты</span>
-					<button className="icon-btn" onClick={onCreatePlaylist} title="Создать плейлист">
+					<button className="icon-btn" onClick={onCreatePlaylist} title="Создать плейлист" aria-label="Создать плейлист">
 						<PlusIcon size={18} />
 					</button>
 				</div>
@@ -66,13 +68,13 @@ export default function Sidebar({ activeView, onViewChange, playlists = [], onOp
 							<AlbumArt gradientIndex={pl.gradient} size="xs" imageUrl={pl.coverUrl} />
 							<div className="playlist-info">
 								<span className="playlist-name">{pl.name}</span>
-								<span className="playlist-meta">{pl.tracks?.length ?? pl.trackCount} треков</span>
+								<span className="playlist-meta">{formatCountRu(pl.tracks?.length ?? pl.trackCount, 'трек', 'трека', 'треков')}</span>
 							</div>
 						</button>
 					))}
 
 					{/* Кнопка создания в конце списка */}
-					<button className="playlist-item create-item" onClick={onCreatePlaylist}>
+					<button className="playlist-item create-item" onClick={onCreatePlaylist} aria-label="Новый плейлист">
 						<div className="create-playlist-icon">
 							<PlusIcon size={16} style={{ color: 'var(--text-muted)' }} />
 						</div>

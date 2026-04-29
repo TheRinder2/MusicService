@@ -344,9 +344,7 @@ function TrackCard({ track, onEdit, onDelete }) {
 					<span>#{track.trackNumber}</span>
 				</div>
 				{track.audioUrl ? (
-					<audio className="audio-preview" controls preload="none" src={track.audioUrl}>
-						Ваш браузер не поддерживает аудио.
-					</audio>
+					<audio className="audio-preview" controls preload="none" src={track.audioUrl} aria-label={`Превью трека ${track.title}`} />
 				) : null}
 			</div>
 			<div className="track-actions">
@@ -1113,6 +1111,7 @@ export default function App() {
 								value={tokenDraft}
 								onChange={(event) => setTokenDraft(event.target.value)}
 								placeholder="Введите admin token"
+								autoComplete="current-password"
 								autoFocus
 							/>
 						</Field>
@@ -1528,9 +1527,14 @@ export default function App() {
 
 						<SelectionSummary artist={selectedEditArtist} album={selectedEditAlbum} genre={selectedEditGenre} />
 
-						<button className="primary-btn wide" disabled={isSavingTrack}>
-							{isSavingTrack ? 'Сохраняем изменения...' : 'Сохранить изменения'}
-						</button>
+						<div className="form-actions">
+							<button className="ghost-btn" type="button" onClick={() => { setEditingTrack(null); setEditForm(null); }}>
+								Отмена
+							</button>
+							<button className="primary-btn" disabled={isSavingTrack}>
+								{isSavingTrack ? 'Сохраняем изменения...' : 'Сохранить изменения'}
+							</button>
+						</div>
 					</form>
 				</ModalShell>
 			) : null}
@@ -1547,9 +1551,14 @@ export default function App() {
 						<Field label="Био" hint="Если оставить пустым, поле будет очищено.">
 							<textarea className="text-area" rows="5" value={artistForm.bio} onChange={(e) => setArtistForm((prev) => ({ ...prev, bio: e.target.value }))} />
 						</Field>
-						<button className="primary-btn wide" disabled={isSavingArtist}>
-							{isSavingArtist ? 'Сохраняем...' : 'Сохранить артиста'}
-						</button>
+						<div className="form-actions">
+							<button className="ghost-btn" type="button" onClick={() => { setEditingArtist(null); setArtistForm(null); }}>
+								Отмена
+							</button>
+							<button className="primary-btn" disabled={isSavingArtist}>
+								{isSavingArtist ? 'Сохраняем...' : 'Сохранить артиста'}
+							</button>
+						</div>
 					</form>
 				</ModalShell>
 			) : null}
@@ -1577,9 +1586,14 @@ export default function App() {
 						<Field label="Градиент">
 							<input className="text-input" type="number" min="0" max="11" value={albumForm.gradient} onChange={(e) => setAlbumForm((prev) => ({ ...prev, gradient: Number(e.target.value) }))} required />
 						</Field>
-						<button className="primary-btn wide" disabled={isSavingAlbum}>
-							{isSavingAlbum ? 'Сохраняем...' : 'Сохранить альбом'}
-						</button>
+						<div className="form-actions">
+							<button className="ghost-btn" type="button" onClick={() => { setEditingAlbum(null); setAlbumForm(null); }}>
+								Отмена
+							</button>
+							<button className="primary-btn" disabled={isSavingAlbum}>
+								{isSavingAlbum ? 'Сохраняем...' : 'Сохранить альбом'}
+							</button>
+						</div>
 					</form>
 				</ModalShell>
 			) : null}
@@ -1593,9 +1607,14 @@ export default function App() {
 						<Field label="Градиент">
 							<input className="text-input" type="number" min="0" max="11" value={genreForm.gradient} onChange={(e) => setGenreForm((prev) => ({ ...prev, gradient: Number(e.target.value) }))} required />
 						</Field>
-						<button className="primary-btn wide" disabled={isSavingGenre}>
-							{isSavingGenre ? 'Сохраняем...' : 'Сохранить жанр'}
-						</button>
+						<div className="form-actions">
+							<button className="ghost-btn" type="button" onClick={() => { setEditingGenre(null); setGenreForm(null); }}>
+								Отмена
+							</button>
+							<button className="primary-btn" disabled={isSavingGenre}>
+								{isSavingGenre ? 'Сохраняем...' : 'Сохранить жанр'}
+							</button>
+						</div>
 					</form>
 				</ModalShell>
 			) : null}

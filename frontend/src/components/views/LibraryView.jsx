@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import { PlayIcon, HeartIcon, PlusIcon } from '../Icons';
+import { formatCountRu } from '../../utils/plural';
 
 const tabs = [
 	{ id: 'playlists', label: 'Плейлисты' },
@@ -68,7 +69,7 @@ export default function LibraryView({
 								<AlbumArt gradientIndex={pl.gradient} size="md" imageUrl={pl.coverUrl} />
 								<div className="library-row-info">
 									<span className="library-row-title">{pl.name}</span>
-									<span className="library-row-meta">Плейлист · {pl.tracks?.length ?? pl.trackCount} треков</span>
+									<span className="library-row-meta">Плейлист · {formatCountRu(pl.tracks?.length ?? pl.trackCount, 'трек', 'трека', 'треков')}</span>
 								</div>
 								<button
 									className="icon-btn library-play"
@@ -77,6 +78,7 @@ export default function LibraryView({
 										if (pl.tracks?.length) onPlay(pl.tracks[0], pl.tracks);
 									}}
 									title="Воспроизвести"
+									aria-label={`Воспроизвести плейлист ${pl.name}`}
 								>
 									<PlayIcon size={18} />
 								</button>
@@ -100,7 +102,7 @@ export default function LibraryView({
 									<span className="library-row-title">{al.title}</span>
 									<span className="library-row-meta">Альбом · {al.artist} · {al.year}</span>
 								</div>
-								<button className="icon-btn library-play" title="Воспроизвести"
+								<button className="icon-btn library-play" title="Воспроизвести" aria-label={`Воспроизвести альбом ${al.title}`}
 									onClick={e => {
 										e.stopPropagation();
 										const t = allTracks.filter(t => t.album === al.title);
@@ -126,7 +128,7 @@ export default function LibraryView({
 								<AlbumArt gradientIndex={ar.gradient} size="md" rounded imageUrl={ar.coverUrl} />
 								<div className="library-row-info">
 									<span className="library-row-title">{ar.name}</span>
-									<span className="library-row-meta">Артист · {ar.followers} слушателей</span>
+									<span className="library-row-meta">Артист · {formatCountRu(ar.followers, 'слушатель', 'слушателя', 'слушателей')}</span>
 								</div>
 							</div>
 						))}
@@ -165,6 +167,7 @@ export default function LibraryView({
 										className="icon-btn library-play"
 										onClick={() => onPlay(track, likedList)}
 										title="Воспроизвести"
+										aria-label={`Воспроизвести ${track.title}`}
 									>
 										<PlayIcon size={18} />
 									</button>

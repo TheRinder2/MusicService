@@ -19,7 +19,7 @@ export default function TrackRow({ track, index, isPlaying, isActive, onPlay, is
 			{/* Номер / play-иконка */}
 			<div className="track-index">
 				{hovered || isActive ? (
-					<button className="track-play-btn" onClick={() => onPlay(track)}>
+					<button className="track-play-btn" onClick={() => onPlay(track)} aria-label={isActive && isPlaying ? `Поставить на паузу ${track.title}` : `Воспроизвести ${track.title}`}>
 						{isActive && isPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
 					</button>
 				) : (
@@ -48,11 +48,12 @@ export default function TrackRow({ track, index, isPlaying, isActive, onPlay, is
 					className={`icon-btn ${isLiked ? 'liked' : ''}`}
 					onClick={() => onToggleLike(track.id)}
 					title={isLiked ? 'Убрать из любимых' : 'Добавить в любимые'}
+					aria-label={isLiked ? `Убрать ${track.title} из любимых` : `Добавить ${track.title} в любимые`}
 				>
 					<HeartIcon filled={isLiked} size={16} />
 				</button>
 				<span className="track-duration">{track.duration}</span>
-				<button className="icon-btn">
+				<button className="icon-btn" aria-label={`Дополнительные действия для ${track.title}`}>
 					<DotsIcon size={16} />
 				</button>
 			</div>

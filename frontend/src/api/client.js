@@ -67,6 +67,16 @@ export function getCsrfHeaders() {
 }
 
 
+export function hasCsrfToken() {
+	return Boolean(getCookieValue("beatquest_csrf_token"));
+}
+
+
+export function clearCsrfToken() {
+	document.cookie = "beatquest_csrf_token=; Max-Age=0; path=/api/users; SameSite=Lax";
+}
+
+
 export const api = {
 	request,
 	login: (payload) =>

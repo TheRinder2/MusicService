@@ -1,6 +1,7 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { PlayIcon, PauseIcon, ShuffleIcon, DotsIcon, ClockIcon, TrashIcon, EditIcon, PlusIcon } from '../Icons';
+import { formatCountRu } from '../../utils/plural';
 
 export default function PlaylistDetailView({
 	playlist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike,
@@ -50,7 +51,7 @@ export default function PlaylistDetailView({
 							{totalMin > 0 ? `${totalMin} мин` : '—'}
 						</span>
 						<span className="detail-meta-sep">·</span>
-						<span className="detail-meta-item">{playlistTracks.length} треков</span>
+						<span className="detail-meta-item">{formatCountRu(playlistTracks.length, 'трек', 'трека', 'треков')}</span>
 					</div>
 
 					{/* Кнопки действий */}
@@ -72,6 +73,7 @@ export default function PlaylistDetailView({
 							onClick={shufflePlay}
 							title="Перемешать"
 							disabled={playlistTracks.length === 0}
+							aria-label="Перемешать плейлист"
 						>
 							<ShuffleIcon size={18} />
 						</button>
@@ -82,6 +84,7 @@ export default function PlaylistDetailView({
 								className="detail-action-btn"
 								onClick={() => onAddTracks(playlist)}
 								title="Добавить треки"
+								aria-label="Добавить треки в плейлист"
 							>
 								<PlusIcon size={18} />
 							</button>
@@ -92,12 +95,13 @@ export default function PlaylistDetailView({
 								className="detail-action-btn"
 								onClick={() => onEditPlaylist(playlist)}
 								title="Редактировать плейлист"
+								aria-label="Редактировать плейлист"
 							>
 								<EditIcon size={18} />
 							</button>
 						)}
 
-						<button className="detail-action-btn" title="Ещё">
+						<button className="detail-action-btn" title="Ещё" aria-label="Дополнительные действия с плейлистом">
 							<DotsIcon size={18} />
 						</button>
 					</div>
@@ -145,6 +149,7 @@ export default function PlaylistDetailView({
 										className="remove-from-playlist"
 										onClick={() => onRemoveTrack(playlist.id, track.id)}
 										title="Удалить из плейлиста"
+										aria-label={`Удалить ${track.title} из плейлиста`}
 									>
 										<TrashIcon size={14} />
 									</button>
@@ -182,6 +187,7 @@ export default function PlaylistDetailView({
 									className="suggest-add-btn"
 									onClick={() => onPlay(track)}
 									title="Воспроизвести"
+									aria-label={`Воспроизвести ${track.title}`}
 								>
 									<PlayIcon size={14} />
 								</button>

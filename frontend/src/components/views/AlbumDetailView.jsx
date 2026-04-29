@@ -1,6 +1,7 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { PlayIcon, PauseIcon, ShuffleIcon, DotsIcon, ClockIcon } from '../Icons';
+import { formatCountRu } from '../../utils/plural';
 
 export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate, allTracks = [], allArtists = [] }) {
 	if (!album) return <div className="empty-state"><p>Альбом не найден</p></div>;
@@ -43,7 +44,7 @@ export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay
 							<ClockIcon size={14} /> {totalMin} мин
 						</span>
 						<span className="detail-meta-sep">·</span>
-						<span className="detail-meta-item">{albumTracks.length} треков</span>
+						<span className="detail-meta-item">{formatCountRu(albumTracks.length, 'трек', 'трека', 'треков')}</span>
 					</div>
 					<div className="detail-actions">
 						<button className="detail-play-btn" onClick={playAll} disabled={albumTracks.length === 0}>
@@ -53,10 +54,11 @@ export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay
 							className="detail-action-btn"
 							onClick={() => albumTracks.length > 0 && onPlay(albumTracks[Math.floor(Math.random() * albumTracks.length)], albumTracks)}
 							title="Перемешать"
+							aria-label="Перемешать альбом"
 						>
 							<ShuffleIcon size={18} />
 						</button>
-						<button className="detail-action-btn" title="Ещё">
+						<button className="detail-action-btn" title="Ещё" aria-label="Дополнительные действия с альбомом">
 							<DotsIcon size={18} />
 						</button>
 					</div>
@@ -103,7 +105,7 @@ export default function AlbumDetailView({ album, currentTrack, isPlaying, onPlay
 						<AlbumArt gradientIndex={artistData.gradient} size={80} rounded imageUrl={artistData.coverUrl} />
 						<div className="artist-about-info">
 							<span className="artist-about-name">{artistData.name}</span>
-							<span className="artist-about-followers">{artistData.followers} слушателей</span>
+							<span className="artist-about-followers">{formatCountRu(artistData.followers, 'слушатель', 'слушателя', 'слушателей')}</span>
 						</div>
 					</div>
 				</section>
