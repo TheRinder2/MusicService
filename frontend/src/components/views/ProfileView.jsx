@@ -79,6 +79,7 @@ export default function ProfileView({
 	const [artistAlbumTracks, setArtistAlbumTracks] = useState([]);
 	const [artistPortalError, setArtistPortalError] = useState('');
 	const [isArtistActionPending, setIsArtistActionPending] = useState(false);
+	const [showArtistRequestModal, setShowArtistRequestModal] = useState(false);
 	const artistTrackFormRef = useRef(null);
 	const artistAlbumFormRef = useRef(null);
 	const likedList = allTracks.filter(t => likedTracks.has(t.id));
@@ -111,6 +112,7 @@ export default function ProfileView({
 		try {
 			await onSubmitArtistApplication(artistName);
 			setArtistNameDraft('');
+			setShowArtistRequestModal(false);
 		} catch (error) {
 			setArtistPortalError(error?.message || 'Не удалось отправить заявку');
 		} finally {
@@ -177,6 +179,12 @@ export default function ProfileView({
 		}
 	};
 
+	const artistApplicationStatusLabel = artistApplication?.status === 'approved'
+		? 'Статус: подтвержден'
+		: artistApplication?.status === 'rejected'
+			? 'Статус: отклонен'
+			: 'Статус: заявка отправлена';
+
 	return (
 		<div className="profile-view">
 			{/* ── Hero ── */}
@@ -229,37 +237,39 @@ export default function ProfileView({
 			<section className="home-section artist-portal-section">
 				<div className="section-header">
 					<h3 className="section-title">Для артистов</h3>
-					{artistApplication ? <span className={`artist-status ${artistApplication.status}`}>{artistApplication.status}</span> : null}
 				</div>
 
 				<div className="artist-portal-panel">
 					<div className="artist-portal-copy">
-						<strong>{artistProfile ? `Кабинет ${artistProfile.artist.name}` : 'Заявка на роль артиста'}</strong>
+						<strong>{artistProfile ? `Кабинет ${artistProfile.artist.name}` : 'Роль артиста'}</strong>
 						<p>
 							{artistProfile
 								? 'Вы можете публиковать треки и альбомы от имени подтвержденного артиста.'
-								: 'Укажите имя сольного проекта или группы. После проверки админом появится загрузка музыки.'}
+								: 'Подайте заявку, и после подтверждения администратором у вас появится кабинет загрузки музыки.'}
 						</p>
-						{artistApplication?.status === 'pending' ? <p className="artist-muted">Заявка на проверке. Когда админ подтвердит права, здесь появится кабинет загрузки.</p> : null}
-						{artistApplication?.status === 'rejected' ? <p className="artist-error">{artistApplication.adminNote || 'Заявка отклонена. Можно отправить новую с уточненным названием.'}</p> : null}
 						{artistPortalError ? <p className="artist-error">{artistPortalError}</p> : null}
 					</div>
 
-					{!artistProfile && artistApplication?.status !== 'pending' ? (
-						<form className="artist-form compact" onSubmit={handleArtistApplicationSubmit}>
-							<ArtistField label="Имя артиста или группы">
-								<input
-									className="artist-input"
-									value={artistNameDraft}
-									onChange={(event) => setArtistNameDraft(event.target.value)}
-									placeholder="Например, Neon Harbor"
-									required
-								/>
-							</ArtistField>
-							<button className="detail-play-btn" disabled={isArtistActionPending || !artistNameDraft.trim()}>
-								{isArtistActionPending ? 'Отправляем...' : 'Отправить заявку'}
+					{!artistProfile && !artistApplication ? (
+						<div className="artist-portal-actions">
+							<button className="detail-play-btn" onClick={() => { setArtistPortalError(''); setShowArtistRequestModal(true); }}>
+								Стать артистом
 							</button>
-						</form>
+						</div>
+					) : null}
+
+					{artistApplication ? (
+						<div className={`artist-status-card ${artistApplication.status}`}>
+							<span className="artist-status-card-kicker">{artistApplicationStatusLabel}</span>
+							<strong>{artistApplication.artistName}</strong>
+							<p>
+								{artistApplication.status === 'approved'
+									? 'Права подтверждены. Загрузка музыки уже доступна ниже.'
+									: artistApplication.status === 'rejected'
+										? (artistApplication.adminNote || 'Заявка отклонена. Если нужно, можно подать новую позже.')
+										: 'Запрос отправлен администратору. После проверки статус обновится здесь.'}
+							</p>
+						</div>
 					) : null}
 
 					{artistProfile ? (
@@ -334,6 +344,41 @@ export default function ProfileView({
 					) : null}
 				</div>
 			</section>
+
+			{showArtistRequestModal ? (
+				<div className="modal-backdrop" onClick={() => setShowArtistRequestModal(false)}>
+					<div className="artist-request-modal" onClick={(event) => event.stopPropagation()}>
+						<div className="section-header">
+							<h3 className="section-title">Заявка на роль артиста</h3>
+						</div>
+						<div className="artist-portal-copy">
+							<p>1. Укажите имя сольного артиста или группы.</p>
+							<p>2. Администратор проверит заявку и подтвердит права.</p>
+							<p>3. После подтверждения в профиле появится кабинет для загрузки релизов.</p>
+						</div>
+						<form className="artist-form compact" onSubmit={handleArtistApplicationSubmit}>
+							<ArtistField label="Имя артиста или группы">
+								<input
+									className="artist-input"
+									value={artistNameDraft}
+									onChange={(event) => setArtistNameDraft(event.target.value)}
+									placeholder="Например, Neon Harbor"
+									required
+									autoFocus
+								/>
+							</ArtistField>
+							<div className="artist-modal-actions">
+								<button className="auth-secondary-btn" type="button" onClick={() => setShowArtistRequestModal(false)}>
+									Отмена
+								</button>
+								<button className="detail-play-btn" disabled={isArtistActionPending || !artistNameDraft.trim()}>
+									{isArtistActionPending ? 'Отправляем...' : 'Отправить заявку'}
+								</button>
+							</div>
+						</form>
+					</div>
+				</div>
+			) : null}
 
 			{/* ── Подписки на артистов ── */}
 			<section className="home-section">

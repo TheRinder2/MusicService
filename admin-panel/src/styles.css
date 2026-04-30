@@ -513,8 +513,8 @@ select.text-input option {
 }
 
 .artist-application-actions {
-	display: grid;
-	gap: 12px;
+	display: flex;
+	justify-content: flex-end;
 }
 
 .form-actions.inline {

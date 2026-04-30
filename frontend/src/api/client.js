@@ -74,6 +74,7 @@ export function hasCsrfToken() {
 
 
 export function clearCsrfToken() {
+	document.cookie = "beatquest_csrf_token=; Max-Age=0; path=/; SameSite=Lax";
 	document.cookie = "beatquest_csrf_token=; Max-Age=0; path=/api/users; SameSite=Lax";
 }
 

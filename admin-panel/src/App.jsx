@@ -434,7 +434,6 @@ export default function App() {
 	const [tracksState, setTracksState] = useState({ items: [], total: 0, limit: TRACKS_PAGE_SIZE, offset: 0 });
 	const [catalogOptions, setCatalogOptions] = useState({ genres: [], artists: [], albums: [] });
 	const [artistApplications, setArtistApplications] = useState([]);
-	const [applicationArtistLinks, setApplicationArtistLinks] = useState({});
 	const [filterDrafts, setFilterDrafts] = useState({ search: '', artistName: '', albumTitle: '', genre: '', year: '' });
 	const [page, setPage] = useState(0);
 	const [isBootstrapping, setIsBootstrapping] = useState(false);
@@ -700,7 +699,6 @@ export default function App() {
 		setTracksState({ items: [], total: 0, limit: TRACKS_PAGE_SIZE, offset: 0 });
 		setCatalogOptions({ genres: [], artists: [], albums: [] });
 		setArtistApplications([]);
-		setApplicationArtistLinks({});
 		setUploadForm(emptyUploadForm);
 		setAlbumUploadForm(emptyAlbumUploadForm);
 		setAlbumUploadTracks([]);
@@ -730,14 +728,9 @@ export default function App() {
 		setReviewingApplicationId(application.id);
 		setPageError('');
 		try {
-			const selectedArtistId = applicationArtistLinks[application.id];
-			const payload = { action };
-			if (action === 'approve' && selectedArtistId) {
-				payload.artistId = Number(selectedArtistId);
-			}
 			await apiRequest(`/admin/artist-applications/${application.id}`, adminToken, {
 				method: 'PATCH',
-				body: JSON.stringify(payload),
+				body: JSON.stringify({ action }),
 			});
 			setSuccessMessage(action === 'approve' ? 'Заявка артиста подтверждена' : 'Заявка артиста отклонена');
 			setArtistApplications((prev) => prev.filter((item) => item.id !== application.id));
@@ -1195,20 +1188,10 @@ export default function App() {
 						<article className="artist-application-card" key={application.id}>
 							<div className="directory-copy">
 								<strong>{application.artistName}</strong>
-								<span>User #{application.userId} · {new Date(application.createdAt).toLocaleString('ru-RU')}</span>
+								<span>{new Date(application.createdAt).toLocaleString('ru-RU')}</span>
 								<p>После подтверждения пользователь сможет публиковать релизы от имени этого артиста.</p>
 							</div>
 							<div className="artist-application-actions">
-								<select
-									className="text-input"
-									value={applicationArtistLinks[application.id] ?? ''}
-									onChange={(event) => setApplicationArtistLinks((prev) => ({ ...prev, [application.id]: event.target.value }))}
-								>
-									<option value="">Создать артиста: {application.artistName}</option>
-									{catalogOptions.artists.map((artist) => (
-										<option key={artist.id} value={artist.id}>Связать с {artist.name}</option>
-									))}
-								</select>
 								<div className="form-actions inline">
 									<button
 										className="primary-btn"

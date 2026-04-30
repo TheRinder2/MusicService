@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     cookie_domain: str | None = None
     cookie_path: str = "/api/users"
+    csrf_cookie_path: str = "/"
     cookie_same_site: str = "lax"
     app_base_url: str = "http://localhost"
     mail_enabled: bool = True
