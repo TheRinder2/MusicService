@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     minio_secure: bool = False
     media_version: str = "2"
     admin_token: str = "beatquest-admin"
+    jwt_secret: str = "beatquest-dev-secret"
+    jwt_algorithm: str = "HS256"
 
     model_config = SettingsConfigDict(
         env_file=".env",

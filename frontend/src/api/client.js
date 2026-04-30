@@ -26,7 +26,8 @@ async function readResponsePayload(response) {
 async function request(path, options = {}) {
 	const { headers: optionHeaders = {}, body, credentials = "include", ...restOptions } = options;
 	const headers = { ...optionHeaders };
-	if (body !== undefined && !headers["Content-Type"] && !headers["content-type"]) {
+	const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+	if (body !== undefined && !isFormData && !headers["Content-Type"] && !headers["content-type"]) {
 		headers["Content-Type"] = "application/json";
 	}
 
@@ -114,6 +115,26 @@ export const api = {
 		}),
 	devLogin: () => request("/users/auth/dev-login", { method: "POST" }),
 	me: (token) => request("/users/me", { headers: getAuthHeaders(token) }),
+	artistApplication: (token) => request("/music/me/artist-application", { headers: getAuthHeaders(token) }),
+	createArtistApplication: (token, payload) =>
+		request("/music/me/artist-application", {
+			method: "POST",
+			headers: getAuthHeaders(token),
+			body: JSON.stringify(payload),
+		}),
+	artistProfile: (token) => request("/music/me/artist-profile", { headers: getAuthHeaders(token) }),
+	uploadArtistTrack: (token, formData) =>
+		request("/music/me/artist/upload-track", {
+			method: "POST",
+			headers: getAuthHeaders(token),
+			body: formData,
+		}),
+	uploadArtistAlbum: (token, formData) =>
+		request("/music/me/artist/upload-album", {
+			method: "POST",
+			headers: getAuthHeaders(token),
+			body: formData,
+		}),
 	likes: (token) => request("/users/me/likes", { headers: getAuthHeaders(token) }),
 	addLike: (token, trackId) => request(`/users/me/likes/${trackId}`, { method: "POST", headers: getAuthHeaders(token) }),
 	removeLike: (token, trackId) => request(`/users/me/likes/${trackId}`, { method: "DELETE", headers: getAuthHeaders(token) }),

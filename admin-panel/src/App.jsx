@@ -433,6 +433,8 @@ export default function App() {
 	const [overview, setOverview] = useState(null);
 	const [tracksState, setTracksState] = useState({ items: [], total: 0, limit: TRACKS_PAGE_SIZE, offset: 0 });
 	const [catalogOptions, setCatalogOptions] = useState({ genres: [], artists: [], albums: [] });
+	const [artistApplications, setArtistApplications] = useState([]);
+	const [applicationArtistLinks, setApplicationArtistLinks] = useState({});
 	const [filterDrafts, setFilterDrafts] = useState({ search: '', artistName: '', albumTitle: '', genre: '', year: '' });
 	const [page, setPage] = useState(0);
 	const [isBootstrapping, setIsBootstrapping] = useState(false);
@@ -462,6 +464,7 @@ export default function App() {
 	const [editingGenre, setEditingGenre] = useState(null);
 	const [genreForm, setGenreForm] = useState(null);
 	const [isSavingGenre, setIsSavingGenre] = useState(false);
+	const [reviewingApplicationId, setReviewingApplicationId] = useState(null);
 
 	const recentTracks = overview?.recentTracks ?? [];
 	const tracks = tracksState.items;
@@ -601,6 +604,11 @@ export default function App() {
 		setCatalogOptions(data);
 	};
 
+	const loadArtistApplications = async (token) => {
+		const data = await apiRequest('/admin/artist-applications?status=pending', token);
+		setArtistApplications(data);
+	};
+
 	const loadTracks = async (token, activeFilters, activePage) => {
 		setIsTrackListFetching(true);
 		if (trackLoadingTimerRef.current) {
@@ -627,6 +635,7 @@ export default function App() {
 		await Promise.all([
 			loadOverview(adminToken),
 			loadOptions(adminToken),
+			loadArtistApplications(adminToken),
 			loadTracks(adminToken, nextFilters, nextPage),
 		]);
 	};
@@ -637,7 +646,7 @@ export default function App() {
 		setIsBootstrapping(true);
 		setPageError('');
 
-		Promise.all([loadOverview(adminToken), loadOptions(adminToken)])
+		Promise.all([loadOverview(adminToken), loadOptions(adminToken), loadArtistApplications(adminToken)])
 			.catch((error) => {
 				setPageError(error.message || 'Не удалось загрузить административные данные');
 			})
@@ -690,6 +699,8 @@ export default function App() {
 		setOverview(null);
 		setTracksState({ items: [], total: 0, limit: TRACKS_PAGE_SIZE, offset: 0 });
 		setCatalogOptions({ genres: [], artists: [], albums: [] });
+		setArtistApplications([]);
+		setApplicationArtistLinks({});
 		setUploadForm(emptyUploadForm);
 		setAlbumUploadForm(emptyAlbumUploadForm);
 		setAlbumUploadTracks([]);
@@ -713,6 +724,29 @@ export default function App() {
 	const clearFilters = () => {
 		setPage(0);
 		setFilterDrafts({ search: '', artistName: '', albumTitle: '', genre: '', year: '' });
+	};
+
+	const handleReviewArtistApplication = async (application, action) => {
+		setReviewingApplicationId(application.id);
+		setPageError('');
+		try {
+			const selectedArtistId = applicationArtistLinks[application.id];
+			const payload = { action };
+			if (action === 'approve' && selectedArtistId) {
+				payload.artistId = Number(selectedArtistId);
+			}
+			await apiRequest(`/admin/artist-applications/${application.id}`, adminToken, {
+				method: 'PATCH',
+				body: JSON.stringify(payload),
+			});
+			setSuccessMessage(action === 'approve' ? 'Заявка артиста подтверждена' : 'Заявка артиста отклонена');
+			setArtistApplications((prev) => prev.filter((item) => item.id !== application.id));
+			await Promise.all([loadOptions(adminToken), loadArtistApplications(adminToken)]);
+		} catch (error) {
+			setPageError(error.message || 'Не удалось обработать заявку артиста');
+		} finally {
+			setReviewingApplicationId(null);
+		}
 	};
 
 	const setUploadValue = (key, value) => {
@@ -1146,6 +1180,59 @@ export default function App() {
 				<StatCard label="Альбомов" value={overview?.albumCount ?? '—'} accent="linear-gradient(135deg, #ff6b6b, #feca57)" />
 				<StatCard label="Артистов" value={overview?.artistCount ?? '—'} accent="linear-gradient(135deg, #1dd1a1, #48dbfb)" />
 				<StatCard label="Жанров" value={overview?.genreCount ?? '—'} accent="linear-gradient(135deg, #54a0ff, #9c88ff)" />
+			</section>
+
+			<section className="panel artist-applications-panel">
+				<div className="panel-heading compact">
+					<div>
+						<span className="panel-kicker">Права артистов</span>
+						<h2>Заявки артистов</h2>
+					</div>
+					<span className="soft-chip">{artistApplications.length} на проверке</span>
+				</div>
+				<div className="artist-application-list">
+					{artistApplications.length ? artistApplications.map((application) => (
+						<article className="artist-application-card" key={application.id}>
+							<div className="directory-copy">
+								<strong>{application.artistName}</strong>
+								<span>User #{application.userId} · {new Date(application.createdAt).toLocaleString('ru-RU')}</span>
+								<p>После подтверждения пользователь сможет публиковать релизы от имени этого артиста.</p>
+							</div>
+							<div className="artist-application-actions">
+								<select
+									className="text-input"
+									value={applicationArtistLinks[application.id] ?? ''}
+									onChange={(event) => setApplicationArtistLinks((prev) => ({ ...prev, [application.id]: event.target.value }))}
+								>
+									<option value="">Создать артиста: {application.artistName}</option>
+									{catalogOptions.artists.map((artist) => (
+										<option key={artist.id} value={artist.id}>Связать с {artist.name}</option>
+									))}
+								</select>
+								<div className="form-actions inline">
+									<button
+										className="primary-btn"
+										type="button"
+										disabled={reviewingApplicationId === application.id}
+										onClick={() => handleReviewArtistApplication(application, 'approve')}
+									>
+										Подтвердить
+									</button>
+									<button
+										className="danger-btn"
+										type="button"
+										disabled={reviewingApplicationId === application.id}
+										onClick={() => handleReviewArtistApplication(application, 'reject')}
+									>
+										Отклонить
+									</button>
+								</div>
+							</div>
+						</article>
+					)) : (
+						<p className="muted-copy">Новых заявок пока нет.</p>
+					)}
+				</div>
 			</section>
 
 			<section className="upload-grid">

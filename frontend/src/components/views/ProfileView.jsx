@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { HeartIcon, NoteIcon, SparkleIcon, ClockIcon, GridIcon, ListIcon, CheckIcon } from '../Icons';
@@ -11,6 +11,53 @@ const STATS_DEF = [
 	{ label: 'Плейлистов', value: null, icon: SparkleIcon },
 ];
 
+const emptyArtistTrackForm = {
+	title: '',
+	albumTitle: '',
+	genreName: '',
+	year: new Date().getFullYear(),
+	gradient: 0,
+	trackNumber: 1,
+	audioFile: null,
+	coverFile: null,
+};
+
+const emptyArtistAlbumForm = {
+	albumTitle: '',
+	genreName: '',
+	year: new Date().getFullYear(),
+	gradient: 0,
+	albumCoverFile: null,
+	audioFiles: [],
+	trackCoverFiles: [],
+};
+
+function stripFileExtension(fileName) {
+	return fileName.replace(/\.[^.]+$/, '');
+}
+
+function parseArtistAlbumTracks(audioFiles) {
+	return audioFiles.map((file, index) => {
+		const baseName = stripFileExtension(file.name).trim();
+		const match = baseName.match(/^(\d{1,3})\s*-\s*(.+)$/);
+		return {
+			clientFileName: file.name,
+			title: match ? match[2].trim() : baseName,
+			trackNumber: match ? Number(match[1]) : index + 1,
+		};
+	});
+}
+
+function ArtistField({ label, children, hint }) {
+	return (
+		<label className="artist-field">
+			<span>{label}</span>
+			{children}
+			{hint ? <small>{hint}</small> : null}
+		</label>
+	);
+}
+
 export default function ProfileView({
 	currentTrack, isPlaying, onPlay, likedTracks, onToggleLike,
 	playlists, onNavigate, followedArtists, onToggleFollow,
@@ -19,8 +66,21 @@ export default function ProfileView({
 	allTracks = [],
 	allArtists = [],
 	recentActivity = [],
+	artistApplication,
+	artistProfile,
+	onSubmitArtistApplication,
+	onUploadArtistTrack,
+	onUploadArtistAlbum,
 }) {
 	const [viewMode, setViewMode] = useState('grid');
+	const [artistNameDraft, setArtistNameDraft] = useState('');
+	const [artistTrackForm, setArtistTrackForm] = useState(emptyArtistTrackForm);
+	const [artistAlbumForm, setArtistAlbumForm] = useState(emptyArtistAlbumForm);
+	const [artistAlbumTracks, setArtistAlbumTracks] = useState([]);
+	const [artistPortalError, setArtistPortalError] = useState('');
+	const [isArtistActionPending, setIsArtistActionPending] = useState(false);
+	const artistTrackFormRef = useRef(null);
+	const artistAlbumFormRef = useRef(null);
 	const likedList = allTracks.filter(t => likedTracks.has(t.id));
 
 	// Артисты, на которых подписан пользователь
@@ -33,6 +93,89 @@ export default function ProfileView({
 				: String(playlists.length)
 		),
 	}));
+
+	const setArtistTrackValue = (key, value) => {
+		setArtistTrackForm((prev) => ({ ...prev, [key]: value }));
+	};
+
+	const setArtistAlbumValue = (key, value) => {
+		setArtistAlbumForm((prev) => ({ ...prev, [key]: value }));
+	};
+
+	const handleArtistApplicationSubmit = async (event) => {
+		event.preventDefault();
+		const artistName = artistNameDraft.trim();
+		if (!artistName || !onSubmitArtistApplication) return;
+		setArtistPortalError('');
+		setIsArtistActionPending(true);
+		try {
+			await onSubmitArtistApplication(artistName);
+			setArtistNameDraft('');
+		} catch (error) {
+			setArtistPortalError(error?.message || 'Не удалось отправить заявку');
+		} finally {
+			setIsArtistActionPending(false);
+		}
+	};
+
+	const handleArtistTrackSubmit = async (event) => {
+		event.preventDefault();
+		if (!artistTrackForm.audioFile || !onUploadArtistTrack) return;
+		setArtistPortalError('');
+		setIsArtistActionPending(true);
+		const formData = new FormData();
+		formData.append('title', artistTrackForm.title.trim());
+		formData.append('album_title', artistTrackForm.albumTitle.trim());
+		formData.append('genre_name', artistTrackForm.genreName.trim());
+		formData.append('year', String(artistTrackForm.year));
+		formData.append('gradient', String(artistTrackForm.gradient));
+		formData.append('track_number', String(artistTrackForm.trackNumber));
+		formData.append('audio_file', artistTrackForm.audioFile);
+		if (artistTrackForm.coverFile) {
+			formData.append('cover_file', artistTrackForm.coverFile);
+		}
+		try {
+			await onUploadArtistTrack(formData);
+			setArtistTrackForm(emptyArtistTrackForm);
+			artistTrackFormRef.current?.reset();
+		} catch (error) {
+			setArtistPortalError(error?.message || 'Не удалось загрузить трек');
+		} finally {
+			setIsArtistActionPending(false);
+		}
+	};
+
+	const handleArtistAlbumAudioChange = (fileList) => {
+		const files = Array.from(fileList || []);
+		setArtistAlbumValue('audioFiles', files);
+		setArtistAlbumTracks(parseArtistAlbumTracks(files));
+	};
+
+	const handleArtistAlbumSubmit = async (event) => {
+		event.preventDefault();
+		if (!artistAlbumForm.albumCoverFile || !artistAlbumForm.audioFiles.length || !onUploadArtistAlbum) return;
+		setArtistPortalError('');
+		setIsArtistActionPending(true);
+		const formData = new FormData();
+		formData.append('album_title', artistAlbumForm.albumTitle.trim());
+		formData.append('genre_name', artistAlbumForm.genreName.trim());
+		formData.append('year', String(artistAlbumForm.year));
+		formData.append('gradient', String(artistAlbumForm.gradient));
+		formData.append('manifest', JSON.stringify({ tracks: artistAlbumTracks }));
+		formData.append('album_cover_file', artistAlbumForm.albumCoverFile);
+		artistAlbumForm.audioFiles.forEach((file) => formData.append('audio_files', file));
+		artistAlbumForm.trackCoverFiles.forEach((file) => formData.append('track_cover_files', file));
+		try {
+			await onUploadArtistAlbum(formData);
+			setArtistAlbumForm(emptyArtistAlbumForm);
+			setArtistAlbumTracks([]);
+			artistAlbumFormRef.current?.reset();
+		} catch (error) {
+			setArtistPortalError(error?.message || 'Не удалось загрузить альбом');
+		} finally {
+			setIsArtistActionPending(false);
+		}
+	};
 
 	return (
 		<div className="profile-view">
@@ -80,6 +223,115 @@ export default function ProfileView({
 							<span className="stat-label">{label}</span>
 						</div>
 					))}
+				</div>
+			</section>
+
+			<section className="home-section artist-portal-section">
+				<div className="section-header">
+					<h3 className="section-title">Для артистов</h3>
+					{artistApplication ? <span className={`artist-status ${artistApplication.status}`}>{artistApplication.status}</span> : null}
+				</div>
+
+				<div className="artist-portal-panel">
+					<div className="artist-portal-copy">
+						<strong>{artistProfile ? `Кабинет ${artistProfile.artist.name}` : 'Заявка на роль артиста'}</strong>
+						<p>
+							{artistProfile
+								? 'Вы можете публиковать треки и альбомы от имени подтвержденного артиста.'
+								: 'Укажите имя сольного проекта или группы. После проверки админом появится загрузка музыки.'}
+						</p>
+						{artistApplication?.status === 'pending' ? <p className="artist-muted">Заявка на проверке. Когда админ подтвердит права, здесь появится кабинет загрузки.</p> : null}
+						{artistApplication?.status === 'rejected' ? <p className="artist-error">{artistApplication.adminNote || 'Заявка отклонена. Можно отправить новую с уточненным названием.'}</p> : null}
+						{artistPortalError ? <p className="artist-error">{artistPortalError}</p> : null}
+					</div>
+
+					{!artistProfile && artistApplication?.status !== 'pending' ? (
+						<form className="artist-form compact" onSubmit={handleArtistApplicationSubmit}>
+							<ArtistField label="Имя артиста или группы">
+								<input
+									className="artist-input"
+									value={artistNameDraft}
+									onChange={(event) => setArtistNameDraft(event.target.value)}
+									placeholder="Например, Neon Harbor"
+									required
+								/>
+							</ArtistField>
+							<button className="detail-play-btn" disabled={isArtistActionPending || !artistNameDraft.trim()}>
+								{isArtistActionPending ? 'Отправляем...' : 'Отправить заявку'}
+							</button>
+						</form>
+					) : null}
+
+					{artistProfile ? (
+						<div className="artist-upload-grid">
+							<form className="artist-form" ref={artistTrackFormRef} onSubmit={handleArtistTrackSubmit}>
+								<h4>Загрузить трек</h4>
+								<ArtistField label="Название трека">
+									<input className="artist-input" value={artistTrackForm.title} onChange={(event) => setArtistTrackValue('title', event.target.value)} required />
+								</ArtistField>
+								<ArtistField label="Альбом">
+									<input className="artist-input" value={artistTrackForm.albumTitle} onChange={(event) => setArtistTrackValue('albumTitle', event.target.value)} required />
+								</ArtistField>
+								<ArtistField label="Жанр">
+									<input className="artist-input" value={artistTrackForm.genreName} onChange={(event) => setArtistTrackValue('genreName', event.target.value)} required />
+								</ArtistField>
+								<div className="artist-form-row">
+									<ArtistField label="Год">
+										<input className="artist-input" type="number" min="1900" max="2100" value={artistTrackForm.year} onChange={(event) => setArtistTrackValue('year', Number(event.target.value))} required />
+									</ArtistField>
+									<ArtistField label="№">
+										<input className="artist-input" type="number" min="1" max="999" value={artistTrackForm.trackNumber} onChange={(event) => setArtistTrackValue('trackNumber', Number(event.target.value))} required />
+									</ArtistField>
+								</div>
+								<ArtistField label="Аудиофайл">
+									<input className="artist-file" type="file" accept="audio/*" onChange={(event) => setArtistTrackValue('audioFile', event.target.files?.[0] ?? null)} required />
+								</ArtistField>
+								<ArtistField label="Обложка">
+									<input className="artist-file" type="file" accept="image/*" onChange={(event) => setArtistTrackValue('coverFile', event.target.files?.[0] ?? null)} />
+								</ArtistField>
+								<button className="detail-play-btn" disabled={isArtistActionPending || !artistTrackForm.audioFile}>
+									{isArtistActionPending ? 'Публикуем...' : 'Опубликовать трек'}
+								</button>
+							</form>
+
+							<form className="artist-form" ref={artistAlbumFormRef} onSubmit={handleArtistAlbumSubmit}>
+								<h4>Загрузить альбом</h4>
+								<ArtistField label="Название альбома">
+									<input className="artist-input" value={artistAlbumForm.albumTitle} onChange={(event) => setArtistAlbumValue('albumTitle', event.target.value)} required />
+								</ArtistField>
+								<ArtistField label="Жанр">
+									<input className="artist-input" value={artistAlbumForm.genreName} onChange={(event) => setArtistAlbumValue('genreName', event.target.value)} required />
+								</ArtistField>
+								<div className="artist-form-row">
+									<ArtistField label="Год">
+										<input className="artist-input" type="number" min="1900" max="2100" value={artistAlbumForm.year} onChange={(event) => setArtistAlbumValue('year', Number(event.target.value))} required />
+									</ArtistField>
+									<ArtistField label="Градиент">
+										<input className="artist-input" type="number" min="0" max="11" value={artistAlbumForm.gradient} onChange={(event) => setArtistAlbumValue('gradient', Number(event.target.value))} required />
+									</ArtistField>
+								</div>
+								<ArtistField label="Обложка альбома">
+									<input className="artist-file" type="file" accept="image/*" onChange={(event) => setArtistAlbumValue('albumCoverFile', event.target.files?.[0] ?? null)} required />
+								</ArtistField>
+								<ArtistField label="Аудиофайлы">
+									<input className="artist-file" type="file" accept="audio/*" multiple onChange={(event) => handleArtistAlbumAudioChange(event.target.files)} required />
+								</ArtistField>
+								<ArtistField label="Обложки треков" hint="Необязательно, сопоставляются по имени файла.">
+									<input className="artist-file" type="file" accept="image/*" multiple onChange={(event) => setArtistAlbumValue('trackCoverFiles', Array.from(event.target.files || []))} />
+								</ArtistField>
+								{artistAlbumTracks.length ? (
+									<div className="artist-track-drafts">
+										{artistAlbumTracks.map((track) => (
+											<span key={track.clientFileName}>{track.trackNumber}. {track.title}</span>
+										))}
+									</div>
+								) : null}
+								<button className="detail-play-btn" disabled={isArtistActionPending || !artistAlbumForm.audioFiles.length || !artistAlbumForm.albumCoverFile}>
+									{isArtistActionPending ? 'Публикуем...' : 'Опубликовать альбом'}
+								</button>
+							</form>
+						</div>
+					) : null}
 				</div>
 			</section>
 
