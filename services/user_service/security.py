@@ -174,7 +174,7 @@ def set_csrf_cookie(response: Response, csrf_token: str, expires_at: datetime) -
         secure=settings.cookie_secure,
         samesite=settings.cookie_same_site,
         domain=settings.cookie_domain,
-        path=settings.cookie_path,
+        path=settings.csrf_cookie_path,
     )
 
 
@@ -182,7 +182,7 @@ def clear_csrf_cookie(response: Response) -> None:
     response.delete_cookie(
         key=settings.csrf_cookie_name,
         domain=settings.cookie_domain,
-        path=settings.cookie_path,
+        path=settings.csrf_cookie_path,
         secure=settings.cookie_secure,
         samesite=settings.cookie_same_site,
     )

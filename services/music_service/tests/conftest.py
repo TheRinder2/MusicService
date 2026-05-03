@@ -12,6 +12,7 @@ TEST_DB_PATH = Path(tempfile.gettempdir()) / "beatquest_music_service_test.sqlit
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH.as_posix()}"
 os.environ["ADMIN_TOKEN"] = "test-admin-token"
 os.environ["PUBLIC_MEDIA_BASE_URL"] = "/media"
+os.environ["JWT_SECRET"] = "test-jwt-secret"
 
 import pytest
 from fastapi.testclient import TestClient

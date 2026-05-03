@@ -189,6 +189,8 @@ export default function App() {
 	const [historyEntries, setHistoryEntries] = useState([]);
 	const [followedArtists, setFollowedArtists] = useState(new Set());
 	const [likedTracks, setLikedTracks] = useState(new Set());
+	const [artistApplication, setArtistApplication] = useState(null);
+	const [artistProfile, setArtistProfile] = useState(null);
 	const [searchResults, setSearchResults] = useState({ tracks: [], albums: [], artists: [] });
 	const [recommendations, setRecommendations] = useState([]);
 	const [isBootstrapping, setIsBootstrapping] = useState(true);
@@ -262,6 +264,8 @@ export default function App() {
 		setHistoryEntries([]);
 		setFollowedArtists(new Set());
 		setLikedTracks(new Set());
+		setArtistApplication(null);
+		setArtistProfile(null);
 		setRecommendations([]);
 		setShowCreatePlaylist(false);
 		setEditingPlaylist(null);
@@ -329,11 +333,16 @@ export default function App() {
 	const loadPrivateData = useCallback(async (token, options = {}) => {
 		const privateTracks = options.tracks ?? tracksRef.current;
 		const me = options.user ?? await api.me(token);
-		const [likes, history, playlistList, follows] = await Promise.all([
+		const [likes, history, playlistList, follows, application, artistPortalProfile] = await Promise.all([
 			api.likes(token),
 			api.history(token),
 			api.playlists(token),
 			api.follows(token),
+			api.artistApplication(token),
+			api.artistProfile(token).catch((error) => {
+				if (error?.status === 404) return null;
+				throw error;
+			}),
 		]);
 
 		setProfile(me);
@@ -341,6 +350,8 @@ export default function App() {
 		setHistoryEntries(history);
 		hydrateAndSetPlaylists(playlistList, privateTracks);
 		setFollowedArtists(new Set(follows.ids));
+		setArtistApplication(application);
+		setArtistProfile(artistPortalProfile);
 
 		const recommendationResponse = await api.recommendations(me.id);
 		setRecommendations(recommendationResponse.recommendations ?? []);
@@ -426,6 +437,44 @@ export default function App() {
 			throw error;
 		}
 	}, [authToken, clearPrivateData, openAuthModal, restoreSession]);
+
+	const refreshArtistPortal = useCallback(async (token = authToken) => {
+		if (!token) return null;
+		const [application, portalProfile] = await Promise.all([
+			api.artistApplication(token),
+			api.artistProfile(token).catch((error) => {
+				if (error?.status === 404) return null;
+				throw error;
+			}),
+		]);
+		setArtistApplication(application);
+		setArtistProfile(portalProfile);
+		return { application, portalProfile };
+	}, [authToken]);
+
+	const submitArtistApplication = useCallback(async (artistName) => executeAuthed(async (token) => {
+		const application = await api.createArtistApplication(token, { artistName });
+		setArtistApplication(application);
+		setArtistProfile(null);
+		showToast('Заявка артиста отправлена на проверку');
+		return application;
+	}), [executeAuthed, showToast]);
+
+	const uploadArtistTrack = useCallback(async (formData) => executeAuthed(async (token) => {
+		const track = await api.uploadArtistTrack(token, formData);
+		showToast('Трек опубликован в каталоге');
+		await loadPublicData();
+		await refreshArtistPortal(token);
+		return track;
+	}), [executeAuthed, loadPublicData, refreshArtistPortal, showToast]);
+
+	const uploadArtistAlbum = useCallback(async (formData) => executeAuthed(async (token) => {
+		const tracks = await api.uploadArtistAlbum(token, formData);
+		showToast('Альбом опубликован в каталоге');
+		await loadPublicData();
+		await refreshArtistPortal(token);
+		return tracks;
+	}), [executeAuthed, loadPublicData, refreshArtistPortal, showToast]);
 
 	const bootstrap = useCallback(async () => {
 		if (appRoute.view === 'resetPassword') {
@@ -1001,6 +1050,11 @@ export default function App() {
 								allTracks={allTracks}
 								allArtists={artists}
 								recentActivity={profileActivity}
+								artistApplication={artistApplication}
+								artistProfile={artistProfile}
+								onSubmitArtistApplication={submitArtistApplication}
+								onUploadArtistTrack={uploadArtistTrack}
+								onUploadArtistAlbum={uploadArtistAlbum}
 							/>
 						)}
 
