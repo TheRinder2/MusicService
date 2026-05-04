@@ -1284,6 +1284,10 @@ def delete_admin_artist(artist_id: int, db: Session = Depends(get_db)):
     track_count = db.scalar(select(func.count(Track.id)).where(Track.artist_id == artist_id)) or 0
     if album_count or track_count:
         raise HTTPException(status_code=409, detail="Artist still has albums or tracks in the catalog")
+    membership_count = db.scalar(select(func.count(ArtistMembership.id)).where(ArtistMembership.artist_id == artist_id)) or 0
+    application_count = db.scalar(select(func.count(ArtistApplication.id)).where(ArtistApplication.artist_id == artist_id)) or 0
+    if membership_count or application_count:
+        raise HTTPException(status_code=409, detail="Artist still has artist portal ownership records")
     db.delete(artist)
     db.commit()
 
