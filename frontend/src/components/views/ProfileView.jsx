@@ -289,6 +289,9 @@ export default function ProfileView({
 									<ArtistField label="Год">
 										<input className="artist-input" type="number" min="1900" max="2100" value={artistTrackForm.year} onChange={(event) => setArtistTrackValue('year', Number(event.target.value))} required />
 									</ArtistField>
+									<ArtistField label="Градиент">
+										<input className="artist-input" type="number" min="0" max="11" value={artistTrackForm.gradient} onChange={(event) => setArtistTrackValue('gradient', Number(event.target.value))} required />
+									</ArtistField>
 									<ArtistField label="№">
 										<input className="artist-input" type="number" min="1" max="999" value={artistTrackForm.trackNumber} onChange={(event) => setArtistTrackValue('trackNumber', Number(event.target.value))} required />
 									</ArtistField>
