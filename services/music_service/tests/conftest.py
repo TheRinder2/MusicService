@@ -3,6 +3,9 @@ from pathlib import Path
 import sys
 import tempfile
 
+import jwt
+from fastapi import HTTPException, status
+
 
 MUSIC_SERVICE_DIR = Path(__file__).resolve().parents[1]
 if str(MUSIC_SERVICE_DIR) not in sys.path:
@@ -37,9 +40,17 @@ def uploaded_assets(monkeypatch):
 
 
 @pytest.fixture()
-def client(uploaded_assets):
+def client(uploaded_assets, monkeypatch):
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+
+    def fake_verify_access_token(access_token: str) -> int:
+        payload = jwt.decode(access_token, "test-jwt-secret", algorithms=["HS256"])
+        if payload.get("sid") == "revoked-session":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        return int(payload["sub"])
+
+    monkeypatch.setattr(music_main, "verify_access_token_with_user_service", fake_verify_access_token)
 
     with TestClient(music_main.app) as test_client:
         yield test_client
