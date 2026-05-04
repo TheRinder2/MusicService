@@ -487,8 +487,45 @@ select.text-input option {
 
 .catalog-panel,
 .management-panel,
-.recent-panel {
+.recent-panel,
+.artist-applications-panel {
 	margin-top: 0;
+}
+
+.artist-applications-panel {
+	margin: 24px 0;
+}
+
+.artist-application-list {
+	display: grid;
+	gap: 14px;
+}
+
+.artist-application-card {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+	gap: 16px;
+	align-items: center;
+	padding: 16px;
+	border-radius: 22px;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.artist-application-actions {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.form-actions.inline {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	justify-content: stretch;
+}
+
+.form-actions.inline .primary-btn,
+.form-actions.inline .danger-btn {
+	min-width: 0;
 }
 
 .recent-panel {
@@ -732,7 +769,8 @@ select.text-input option {
 	.upload-grid,
 	.form-grid,
 	.selection-summary,
-	.album-track-row {
+	.album-track-row,
+	.artist-application-card {
 		grid-template-columns: 1fr;
 	}
 }
