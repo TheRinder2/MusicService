@@ -10,11 +10,12 @@ from database import SessionLocal
 from models import Artist, ArtistApplication
 
 
-def auth_headers(user_id: int = 42):
+def auth_headers(user_id: int | str = 42, session_id: str = "test-session"):
     token = jwt.encode(
         {
             "sub": str(user_id),
             "type": "access",
+            "sid": session_id,
             "iat": datetime.utcnow(),
             "exp": datetime.utcnow() + timedelta(minutes=15),
         },
@@ -63,6 +64,26 @@ def create_existing_artist(name: str = "Existing Artist"):
 
 def test_artist_application_requires_auth(client):
     response = client.post("/me/artist-application", json={"artistName": "No Token Artist"})
+
+    assert response.status_code == 401
+
+
+def test_artist_application_rejects_invalid_token_subject(client):
+    response = client.post(
+        "/me/artist-application",
+        headers=auth_headers(user_id="not-a-number"),
+        json={"artistName": "Bad Token Artist"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_artist_application_rejects_revoked_session(client):
+    response = client.post(
+        "/me/artist-application",
+        headers=auth_headers(session_id="revoked-session"),
+        json={"artistName": "Revoked Session Artist"},
+    )
 
     assert response.status_code == 401
 
