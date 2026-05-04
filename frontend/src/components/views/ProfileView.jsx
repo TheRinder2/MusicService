@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { HeartIcon, NoteIcon, SparkleIcon, ClockIcon, GridIcon, ListIcon, CheckIcon } from '../Icons';
@@ -84,10 +84,27 @@ export default function ProfileView({
 	const [showArtistRequestModal, setShowArtistRequestModal] = useState(false);
 	const artistTrackFormRef = useRef(null);
 	const artistAlbumFormRef = useRef(null);
+	const artistRequestButtonRef = useRef(null);
 	const likedList = allTracks.filter(t => likedTracks.has(t.id));
 
 	// Артисты, на которых подписан пользователь
 	const followedList = allArtists.filter(a => followedArtists?.has(a.id));
+
+	const closeArtistRequestModal = useCallback(() => {
+		setShowArtistRequestModal(false);
+		artistRequestButtonRef.current?.focus();
+	}, []);
+
+	useEffect(() => {
+		if (!showArtistRequestModal) return undefined;
+		const handleKeyDown = (event) => {
+			if (event.key === 'Escape') {
+				closeArtistRequestModal();
+			}
+		};
+		window.addEventListener('keydown', handleKeyDown);
+		return () => window.removeEventListener('keydown', handleKeyDown);
+	}, [showArtistRequestModal, closeArtistRequestModal]);
 
 	const stats = STATS_DEF.map(s => ({
 		...s,
@@ -254,7 +271,7 @@ export default function ProfileView({
 
 					{!artistProfile && !artistApplication ? (
 						<div className="artist-portal-actions">
-							<button className="detail-play-btn" onClick={() => { setArtistPortalError(''); setShowArtistRequestModal(true); }}>
+							<button ref={artistRequestButtonRef} className="detail-play-btn" type="button" onClick={() => { setArtistPortalError(''); setShowArtistRequestModal(true); }}>
 								Стать артистом
 							</button>
 						</div>
@@ -351,10 +368,16 @@ export default function ProfileView({
 			</section>
 
 			{showArtistRequestModal ? (
-				<div className="modal-backdrop" onClick={() => setShowArtistRequestModal(false)}>
-					<div className="artist-request-modal" onClick={(event) => event.stopPropagation()}>
+				<div className="modal-backdrop" onClick={closeArtistRequestModal}>
+					<div
+						className="artist-request-modal"
+						role="dialog"
+						aria-modal="true"
+						aria-labelledby="artist-request-title"
+						onClick={(event) => event.stopPropagation()}
+					>
 						<div className="section-header">
-							<h3 className="section-title">Заявка на роль артиста</h3>
+							<h3 className="section-title" id="artist-request-title">Заявка на роль артиста</h3>
 						</div>
 						<div className="artist-portal-copy">
 							<p>1. Укажите имя сольного артиста или группы.</p>
@@ -373,7 +396,7 @@ export default function ProfileView({
 								/>
 							</ArtistField>
 							<div className="artist-modal-actions">
-								<button className="auth-secondary-btn" type="button" onClick={() => setShowArtistRequestModal(false)}>
+								<button className="auth-secondary-btn" type="button" onClick={closeArtistRequestModal}>
 									Отмена
 								</button>
 								<button className="detail-play-btn" disabled={isArtistApplicationPending || !artistNameDraft.trim()}>
