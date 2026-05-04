@@ -226,7 +226,7 @@ def test_approved_artist_uploads_track_to_catalog(client, uploaded_assets):
     assert payload["title"] == "Portal Song"
     assert payload["artist"] == "Portal Artist"
     assert payload["audioUrl"].startswith("/media/audio/uploads/portal-artist-portal-album-portal-song-")
-    assert payload["audioUrl"].endswith(".wav")
+    assert ".wav?v=" in payload["audioUrl"]
     assert "audio/uploads/portal-artist-portal-album-portal-song.wav" not in uploaded_assets
     assert any(
         key.startswith("audio/uploads/portal-artist-portal-album-portal-song-") and key.endswith(".wav")
