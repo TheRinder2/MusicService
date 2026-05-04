@@ -3,9 +3,11 @@ import io
 import wave
 
 import jwt
+import pytest
+from sqlalchemy.exc import IntegrityError
 
 from database import SessionLocal
-from models import Artist
+from models import Artist, ArtistApplication
 
 
 def auth_headers(user_id: int = 42):
@@ -84,6 +86,15 @@ def test_artist_application_rejects_duplicate_active_application(client):
 
     assert second.status_code == 409
     assert second.json()["detail"] == "Artist application already exists"
+
+
+def test_artist_application_active_status_is_unique_in_database(client):
+    with SessionLocal() as db:
+        db.add(ArtistApplication(user_id=77, artist_name="First Active", status="pending"))
+        db.add(ArtistApplication(user_id=77, artist_name="Second Active", status="approved"))
+
+        with pytest.raises(IntegrityError):
+            db.commit()
 
 
 def test_artist_application_rejects_existing_artist_name(client):
