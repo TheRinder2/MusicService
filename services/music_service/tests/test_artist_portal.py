@@ -168,6 +168,20 @@ def test_admin_approve_rejects_explicit_existing_artist_link(client):
     assert approved.json()["detail"] == "Linking existing artists is not supported for artist applications"
 
 
+def test_admin_cannot_delete_owned_artist_without_catalog_items(client):
+    application = create_application(client, artist_name="Owned Empty Artist")
+    approved = approve_application(client, application.json()["id"])
+    artist_id = approved.json()["artistId"]
+
+    response = client.delete(
+        f"/admin/artists/{artist_id}",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Artist still has artist portal ownership records"
+
+
 def test_user_without_membership_cannot_upload_artist_track(client):
     response = client.post(
         "/me/artist/upload-track",
