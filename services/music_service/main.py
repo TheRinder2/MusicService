@@ -923,6 +923,7 @@ def create_my_artist_application(
     current_user_id: int = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ):
+    ensure_unique_artist_name(db, payload.artistName)
     active_application = db.execute(
         select(ArtistApplication)
         .where(
@@ -1131,11 +1132,12 @@ def review_admin_artist_application(
         db.refresh(application)
         return to_artist_application_response(application)
 
-    artist = db.get(Artist, payload.artistId) if payload.artistId else None
-    if payload.artistId and artist is None:
-        raise HTTPException(status_code=404, detail="Artist not found")
-    if artist is None:
-        artist = get_or_create_artist(db, application.artist_name, gradient=0)
+    if payload.artistId:
+        raise HTTPException(status_code=400, detail="Linking existing artists is not supported for artist applications")
+    ensure_unique_artist_name(db, application.artist_name)
+    artist = Artist(name=application.artist_name, gradient=0)
+    db.add(artist)
+    db.flush()
 
     existing_membership = db.execute(
         select(ArtistMembership).where(

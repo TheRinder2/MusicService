@@ -4,6 +4,9 @@ import wave
 
 import jwt
 
+from database import SessionLocal
+from models import Artist
+
 
 def auth_headers(user_id: int = 42):
     token = jwt.encode(
@@ -47,6 +50,15 @@ def approve_application(client, application_id: int):
     )
 
 
+def create_existing_artist(name: str = "Existing Artist"):
+    with SessionLocal() as db:
+        artist = Artist(name=name, gradient=0)
+        db.add(artist)
+        db.commit()
+        db.refresh(artist)
+        return artist.id
+
+
 def test_artist_application_requires_auth(client):
     response = client.post("/me/artist-application", json={"artistName": "No Token Artist"})
 
@@ -74,6 +86,15 @@ def test_artist_application_rejects_duplicate_active_application(client):
     assert second.json()["detail"] == "Artist application already exists"
 
 
+def test_artist_application_rejects_existing_artist_name(client):
+    create_existing_artist("Taken Artist")
+
+    response = create_application(client, artist_name="taken artist")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Artist with this name already exists"
+
+
 def test_admin_approve_creates_artist_membership(client):
     application = create_application(client)
     application_id = application.json()["id"]
@@ -89,6 +110,30 @@ def test_admin_approve_creates_artist_membership(client):
     assert profile.status_code == 200
     assert profile.json()["artist"]["id"] == payload["artistId"]
     assert profile.json()["role"] == "owner"
+
+
+def test_admin_approve_rejects_name_that_became_existing(client):
+    application = create_application(client, artist_name="Late Collision")
+    create_existing_artist("late collision")
+
+    approved = approve_application(client, application.json()["id"])
+
+    assert approved.status_code == 409
+    assert approved.json()["detail"] == "Artist with this name already exists"
+
+
+def test_admin_approve_rejects_explicit_existing_artist_link(client):
+    application = create_application(client, artist_name="New Artist")
+    artist_id = create_existing_artist("Existing Link Target")
+
+    approved = client.patch(
+        f"/admin/artist-applications/{application.json()['id']}",
+        headers={"X-Admin-Token": "test-admin-token"},
+        json={"action": "approve", "artistId": artist_id},
+    )
+
+    assert approved.status_code == 400
+    assert approved.json()["detail"] == "Linking existing artists is not supported for artist applications"
 
 
 def test_user_without_membership_cannot_upload_artist_track(client):
