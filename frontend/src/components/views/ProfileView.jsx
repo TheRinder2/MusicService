@@ -78,7 +78,9 @@ export default function ProfileView({
 	const [artistAlbumForm, setArtistAlbumForm] = useState(emptyArtistAlbumForm);
 	const [artistAlbumTracks, setArtistAlbumTracks] = useState([]);
 	const [artistPortalError, setArtistPortalError] = useState('');
-	const [isArtistActionPending, setIsArtistActionPending] = useState(false);
+	const [isArtistApplicationPending, setIsArtistApplicationPending] = useState(false);
+	const [isArtistTrackUploading, setIsArtistTrackUploading] = useState(false);
+	const [isArtistAlbumUploading, setIsArtistAlbumUploading] = useState(false);
 	const [showArtistRequestModal, setShowArtistRequestModal] = useState(false);
 	const artistTrackFormRef = useRef(null);
 	const artistAlbumFormRef = useRef(null);
@@ -108,7 +110,7 @@ export default function ProfileView({
 		const artistName = artistNameDraft.trim();
 		if (!artistName || !onSubmitArtistApplication) return;
 		setArtistPortalError('');
-		setIsArtistActionPending(true);
+		setIsArtistApplicationPending(true);
 		try {
 			await onSubmitArtistApplication(artistName);
 			setArtistNameDraft('');
@@ -116,7 +118,7 @@ export default function ProfileView({
 		} catch (error) {
 			setArtistPortalError(error?.message || 'Не удалось отправить заявку');
 		} finally {
-			setIsArtistActionPending(false);
+			setIsArtistApplicationPending(false);
 		}
 	};
 
@@ -124,7 +126,7 @@ export default function ProfileView({
 		event.preventDefault();
 		if (!artistTrackForm.audioFile || !onUploadArtistTrack) return;
 		setArtistPortalError('');
-		setIsArtistActionPending(true);
+		setIsArtistTrackUploading(true);
 		const formData = new FormData();
 		formData.append('title', artistTrackForm.title.trim());
 		formData.append('album_title', artistTrackForm.albumTitle.trim());
@@ -143,7 +145,7 @@ export default function ProfileView({
 		} catch (error) {
 			setArtistPortalError(error?.message || 'Не удалось загрузить трек');
 		} finally {
-			setIsArtistActionPending(false);
+			setIsArtistTrackUploading(false);
 		}
 	};
 
@@ -157,7 +159,7 @@ export default function ProfileView({
 		event.preventDefault();
 		if (!artistAlbumForm.albumCoverFile || !artistAlbumForm.audioFiles.length || !onUploadArtistAlbum) return;
 		setArtistPortalError('');
-		setIsArtistActionPending(true);
+		setIsArtistAlbumUploading(true);
 		const formData = new FormData();
 		formData.append('album_title', artistAlbumForm.albumTitle.trim());
 		formData.append('genre_name', artistAlbumForm.genreName.trim());
@@ -175,7 +177,7 @@ export default function ProfileView({
 		} catch (error) {
 			setArtistPortalError(error?.message || 'Не удалось загрузить альбом');
 		} finally {
-			setIsArtistActionPending(false);
+			setIsArtistAlbumUploading(false);
 		}
 	};
 
@@ -302,8 +304,8 @@ export default function ProfileView({
 								<ArtistField label="Обложка">
 									<input className="artist-file" type="file" accept="image/*" onChange={(event) => setArtistTrackValue('coverFile', event.target.files?.[0] ?? null)} />
 								</ArtistField>
-								<button className="detail-play-btn" disabled={isArtistActionPending || !artistTrackForm.audioFile}>
-									{isArtistActionPending ? 'Публикуем...' : 'Опубликовать трек'}
+								<button className="detail-play-btn" disabled={isArtistTrackUploading || !artistTrackForm.audioFile}>
+									{isArtistTrackUploading ? 'Публикуем...' : 'Опубликовать трек'}
 								</button>
 							</form>
 
@@ -339,8 +341,8 @@ export default function ProfileView({
 										))}
 									</div>
 								) : null}
-								<button className="detail-play-btn" disabled={isArtistActionPending || !artistAlbumForm.audioFiles.length || !artistAlbumForm.albumCoverFile}>
-									{isArtistActionPending ? 'Публикуем...' : 'Опубликовать альбом'}
+								<button className="detail-play-btn" disabled={isArtistAlbumUploading || !artistAlbumForm.audioFiles.length || !artistAlbumForm.albumCoverFile}>
+									{isArtistAlbumUploading ? 'Публикуем...' : 'Опубликовать альбом'}
 								</button>
 							</form>
 						</div>
@@ -374,8 +376,8 @@ export default function ProfileView({
 								<button className="auth-secondary-btn" type="button" onClick={() => setShowArtistRequestModal(false)}>
 									Отмена
 								</button>
-								<button className="detail-play-btn" disabled={isArtistActionPending || !artistNameDraft.trim()}>
-									{isArtistActionPending ? 'Отправляем...' : 'Отправить заявку'}
+								<button className="detail-play-btn" disabled={isArtistApplicationPending || !artistNameDraft.trim()}>
+									{isArtistApplicationPending ? 'Отправляем...' : 'Отправить заявку'}
 								</button>
 							</div>
 						</form>
