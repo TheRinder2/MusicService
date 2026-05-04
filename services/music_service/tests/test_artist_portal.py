@@ -225,5 +225,57 @@ def test_approved_artist_uploads_track_to_catalog(client, uploaded_assets):
     payload = response.json()
     assert payload["title"] == "Portal Song"
     assert payload["artist"] == "Portal Artist"
-    assert payload["audioUrl"].startswith("/media/audio/uploads/portal-artist-portal-album-portal-song.wav")
-    assert "audio/uploads/portal-artist-portal-album-portal-song.wav" in uploaded_assets
+    assert payload["audioUrl"].startswith("/media/audio/uploads/portal-artist-portal-album-portal-song-")
+    assert payload["audioUrl"].endswith(".wav")
+    assert "audio/uploads/portal-artist-portal-album-portal-song.wav" not in uploaded_assets
+    assert any(
+        key.startswith("audio/uploads/portal-artist-portal-album-portal-song-") and key.endswith(".wav")
+        for key in uploaded_assets
+    )
+
+
+def test_artist_upload_rejects_unsupported_audio_type(client):
+    application = create_application(client, artist_name="Invalid Audio Artist")
+    approve_application(client, application.json()["id"])
+
+    response = client.post(
+        "/me/artist/upload-track",
+        headers=auth_headers(),
+        data={
+            "title": "Bad Audio",
+            "album_title": "Bad Album",
+            "genre_name": "Electronic",
+            "year": "2026",
+            "gradient": "4",
+            "track_number": "1",
+        },
+        files={"audio_file": ("bad-audio.txt", b"not audio", "text/plain")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Unsupported audio file type"
+
+
+def test_artist_upload_rejects_unsupported_cover_type(client):
+    application = create_application(client, artist_name="Invalid Cover Artist")
+    approve_application(client, application.json()["id"])
+
+    response = client.post(
+        "/me/artist/upload-track",
+        headers=auth_headers(),
+        data={
+            "title": "Bad Cover",
+            "album_title": "Bad Album",
+            "genre_name": "Electronic",
+            "year": "2026",
+            "gradient": "4",
+            "track_number": "1",
+        },
+        files={
+            "audio_file": ("bad-cover.wav", make_wav_bytes(), "audio/wav"),
+            "cover_file": ("bad-cover.txt", b"not image", "text/plain"),
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Unsupported image file type"
