@@ -86,7 +86,10 @@ def test_internal_access_token_verifier_accepts_active_session(client):
 def test_internal_access_token_verifier_rejects_revoked_session(client):
     response = register_user(client)
     access_token = response.json()["accessToken"]
-    logout = client.post("/auth/logout", headers=csrf_headers(client))
+    logout = client.post(
+        "/auth/logout-all",
+        headers={**csrf_headers(client), "Authorization": f"Bearer {access_token}"},
+    )
     assert logout.status_code == 200
 
     verified = client.post(
