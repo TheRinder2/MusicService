@@ -183,6 +183,19 @@ python scripts/seed_data.py
 - `scripts/seed_data.ps1`
 - `scripts/seed_data.bat`
 
+### Массовый импорт локальной музыки
+
+```bash
+python scripts/import_music_library.py
+```
+
+Windows-обёртки:
+
+- `scripts/import_music_library.ps1`
+- `scripts/import_music_library.bat`
+
+По умолчанию скрипт читает альбомы из `test_data/import`.
+
 ## API по сервисам
 
 ### Music Service
@@ -214,6 +227,7 @@ python scripts/seed_data.py
 - `PATCH /admin/genres/{genre_id}`
 - `DELETE /admin/genres/{genre_id}`
 - `POST /admin/upload-track`
+- `POST /admin/upload-album`
 
 ### User Service
 
@@ -253,7 +267,7 @@ python scripts/seed_data.py
 
 ## Как работает админская загрузка музыки
 
-### Endpoint
+### Endpoint для одного трека
 
 ```http
 POST /api/music/admin/upload-track
@@ -296,6 +310,84 @@ curl.exe -X POST "http://localhost/api/music/admin/upload-track" `
   -F "track_number=1" `
   -F "audio_file=@C:\path\to\track.mp3" `
   -F "cover_file=@C:\path\to\cover.jpg"
+```
+
+### Endpoint для альбома целиком
+
+```http
+POST /api/music/admin/upload-album
+Content-Type: multipart/form-data
+X-Admin-Token: beatquest-admin
+```
+
+### Поддерживаемые поля формы
+
+- `artist_name`
+- `album_title`
+- `genre_name`
+- `year`
+- `gradient`
+- `manifest` — JSON с массивом треков
+- `album_cover_file` — обязательная обложка альбома
+- `audio_files` — несколько аудиофайлов
+- `track_cover_files` — несколько картинок для треков
+
+### Формат `manifest`
+
+```json
+{
+  "tracks": [
+    { "clientFileName": "01 - Intro.flac", "title": "Intro", "trackNumber": 1 },
+    { "clientFileName": "02 - Night Drive.m4a", "title": "Night Drive", "trackNumber": 2 }
+  ]
+}
+```
+
+### Как сопоставляются обложки
+
+- `album_cover_file` задаёт общую обложку релиза
+- `track_cover_files` сопоставляются с аудио по одинаковому имени файла без расширения
+- если личной обложки у трека нет, frontend использует fallback на `album_cover_file`
+
+### Пример структуры папки для `import_music_library.py`
+
+```text
+test_data/import/
+  some-album/
+    album.json
+    album-cover.png
+    01 - Track One.mp3
+    01 - Track One.webp
+    02 - Track Two.flac
+    02 - Track Two.jpg
+```
+
+`album.json`:
+
+```json
+{
+  "artistName": "Artist Name",
+  "albumTitle": "Album Title",
+  "genreName": "Electronic",
+  "year": 2026,
+  "gradient": 4
+}
+```
+
+### Пример raw API-запроса для Windows
+
+```powershell
+curl.exe -X POST "http://localhost/api/music/admin/upload-album" `
+  -H "X-Admin-Token: beatquest-admin" `
+  -F "artist_name=My Artist" `
+  -F "album_title=Night Sessions" `
+  -F "genre_name=Electronic" `
+  -F "year=2026" `
+  -F "gradient=4" `
+  -F "manifest={\"tracks\":[{\"clientFileName\":\"01 - Intro.flac\",\"title\":\"Intro\",\"trackNumber\":1}]}" `
+  -F "album_cover_file=@C:\path\to\album-cover.png" `
+  -F "audio_files=@C:\path\to\01 - Intro.flac" `
+  -F "track_cover_files=@C:\path\to\01 - Intro.jpg"
 ```
 
 ## Как данные используются на фронтенде

@@ -2877,6 +2877,195 @@ html.theme-switching .theme-snapshot-overlay * {
 	font-weight: 500;
 }
 
+.artist-portal-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	padding: 20px;
+	background: var(--bg-elevated);
+	border: 1px solid var(--border);
+	border-radius: 14px;
+}
+
+.artist-portal-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.artist-portal-copy strong {
+	font-family: 'Syne', sans-serif;
+	font-size: 20px;
+	color: var(--text-primary);
+}
+
+.artist-portal-copy p,
+.artist-muted {
+	font-size: 14px;
+	color: var(--text-secondary);
+	line-height: 1.5;
+}
+
+.artist-error {
+	font-size: 14px;
+	color: var(--accent);
+}
+
+.artist-portal-actions {
+	display: flex;
+}
+
+.artist-status-card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 16px 18px;
+	border-radius: 12px;
+	border: 1px solid var(--border);
+	background: var(--bg-base);
+}
+
+.artist-status-card-kicker {
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--accent);
+}
+
+.artist-status-card strong {
+	font-family: 'Syne', sans-serif;
+	font-size: 22px;
+	color: var(--text-primary);
+}
+
+.artist-status-card p {
+	margin: 0;
+	font-size: 14px;
+	color: var(--text-secondary);
+	line-height: 1.5;
+}
+
+.artist-status-card.pending {
+	background: linear-gradient(135deg, rgba(224, 70, 26, 0.14), rgba(255, 107, 71, 0.08));
+}
+
+.artist-status-card.approved {
+	background: linear-gradient(135deg, rgba(45, 212, 191, 0.14), rgba(74, 222, 128, 0.08));
+}
+
+.artist-status-card.rejected {
+	background: linear-gradient(135deg, rgba(251, 113, 133, 0.14), rgba(244, 63, 94, 0.08));
+}
+
+.artist-upload-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+	align-items: start;
+}
+
+.artist-form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 16px;
+	background: var(--bg-base);
+	border: 1px solid var(--border);
+	border-radius: 12px;
+}
+
+.artist-form.compact {
+	max-width: 520px;
+}
+
+.artist-request-modal {
+	width: min(560px, calc(100vw - 32px));
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	padding: 24px;
+	border-radius: 18px;
+	background: var(--bg-elevated);
+	border: 1px solid var(--border);
+}
+
+.artist-form h4 {
+	margin: 0;
+	font-family: 'Syne', sans-serif;
+	font-size: 17px;
+	color: var(--text-primary);
+}
+
+.artist-form-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(92px, 140px);
+	gap: 10px;
+}
+
+.artist-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.artist-field span {
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--text-secondary);
+}
+
+.artist-field small {
+	font-size: 12px;
+	color: var(--text-muted);
+	line-height: 1.4;
+}
+
+.artist-input,
+.artist-file {
+	width: 100%;
+	min-width: 0;
+	padding: 11px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elevated);
+	color: var(--text-primary);
+	font: inherit;
+}
+
+.artist-input:focus,
+.artist-file:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+
+.artist-track-drafts {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 120px;
+	overflow: auto;
+	padding: 10px;
+	border-radius: 10px;
+	background: var(--bg-elevated);
+	border: 1px solid var(--border);
+}
+
+.artist-track-drafts span {
+	font-size: 12px;
+	color: var(--text-secondary);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.artist-modal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 12px;
+}
+
 /* Activity */
 .activity-list {
 	display: flex;
@@ -3086,6 +3275,10 @@ html.theme-switching .theme-snapshot-overlay * {
 		grid-template-columns: repeat(2, 1fr);
 	}
 
+	.artist-upload-grid {
+		grid-template-columns: 1fr;
+	}
+
 	.detail-hero {
 		flex-direction: column;
 		align-items: flex-start;
@@ -3124,6 +3317,10 @@ html.theme-switching .theme-snapshot-overlay * {
 
 	.stats-grid {
 		grid-template-columns: 1fr 1fr;
+	}
+
+	.artist-form-row {
+		grid-template-columns: 1fr;
 	}
 
 	.liked-grid {

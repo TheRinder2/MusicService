@@ -32,6 +32,14 @@ class TokenResponse(BaseModel):
     user: ProfileResponse
 
 
+class InternalAccessTokenVerifyRequest(BaseModel):
+    accessToken: str = Field(min_length=1)
+
+
+class InternalAccessTokenVerifyResponse(BaseModel):
+    userId: int
+
+
 class MessageResponse(BaseModel):
     message: str
 

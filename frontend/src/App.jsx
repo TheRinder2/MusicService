@@ -17,7 +17,7 @@ import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
 import AuthModal from './components/AuthModal';
 import ResetPasswordPage from './components/ResetPasswordPage';
-import { api } from './api/client';
+import { api, clearCsrfToken, hasCsrfToken } from './api/client';
 
 
 const AUTH_DEBUG_ENABLED = String(import.meta.env.VITE_AUTH_DEBUG || '').toLowerCase() === 'true';
@@ -189,6 +189,8 @@ export default function App() {
 	const [historyEntries, setHistoryEntries] = useState([]);
 	const [followedArtists, setFollowedArtists] = useState(new Set());
 	const [likedTracks, setLikedTracks] = useState(new Set());
+	const [artistApplication, setArtistApplication] = useState(null);
+	const [artistProfile, setArtistProfile] = useState(null);
 	const [searchResults, setSearchResults] = useState({ tracks: [], albums: [], artists: [] });
 	const [recommendations, setRecommendations] = useState([]);
 	const [isBootstrapping, setIsBootstrapping] = useState(true);
@@ -262,6 +264,8 @@ export default function App() {
 		setHistoryEntries([]);
 		setFollowedArtists(new Set());
 		setLikedTracks(new Set());
+		setArtistApplication(null);
+		setArtistProfile(null);
 		setRecommendations([]);
 		setShowCreatePlaylist(false);
 		setEditingPlaylist(null);
@@ -300,40 +304,45 @@ export default function App() {
 	}, []);
 
 	const loadPublicData = useCallback(async () => {
-		const [home, tracks, albumList, artistList, genreList] = await Promise.all([
+		const [home, catalogTracks, albumList, artistList, genreList] = await Promise.all([
 			api.musicHome(),
-			api.tracks('limit=100&sort=popular'),
+			api.tracks('limit=500&sort=title'),
 			api.albums('limit=50'),
 			api.artists('limit=30'),
 			api.genres(),
 		]);
 
-		const hydratedAlbums = withAlbumTracks(albumList, tracks);
-		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, tracks);
+		const hydratedAlbums = withAlbumTracks(albumList, catalogTracks);
+		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, catalogTracks);
 
 		setHomeData({ ...home, featuredAlbums: hydratedHomeAlbums });
-		setAllTracks(tracks);
+		setAllTracks(catalogTracks);
 		setAlbums(hydratedAlbums);
 		setArtists(artistList);
 		setGenres(genreList);
-		setQueue(tracks.slice(0, 15));
+		setQueue(catalogTracks.slice(0, 15));
 		setCurrentTrack((prev) => {
-			if (!tracks.length) return null;
-			if (!prev) return tracks[0];
-			return tracks.find((track) => track.id === prev.id) ?? tracks[0];
+			if (!catalogTracks.length) return null;
+			if (!prev) return catalogTracks[0];
+			return catalogTracks.find((track) => track.id === prev.id) ?? catalogTracks[0];
 		});
 
-		return { tracks };
+		return { tracks: catalogTracks };
 	}, []);
 
 	const loadPrivateData = useCallback(async (token, options = {}) => {
 		const privateTracks = options.tracks ?? tracksRef.current;
 		const me = options.user ?? await api.me(token);
-		const [likes, history, playlistList, follows] = await Promise.all([
+		const [likes, history, playlistList, follows, application, artistPortalProfile] = await Promise.all([
 			api.likes(token),
 			api.history(token),
 			api.playlists(token),
 			api.follows(token),
+			api.artistApplication(token),
+			api.artistProfile(token).catch((error) => {
+				if (error?.status === 404) return null;
+				throw error;
+			}),
 		]);
 
 		setProfile(me);
@@ -341,6 +350,8 @@ export default function App() {
 		setHistoryEntries(history);
 		hydrateAndSetPlaylists(playlistList, privateTracks);
 		setFollowedArtists(new Set(follows.ids));
+		setArtistApplication(application);
+		setArtistProfile(artistPortalProfile);
 
 		const recommendationResponse = await api.recommendations(me.id);
 		setRecommendations(recommendationResponse.recommendations ?? []);
@@ -348,6 +359,10 @@ export default function App() {
 	}, [hydrateAndSetPlaylists]);
 
 	const restoreSession = useCallback(async (tracksOverride = tracksRef.current) => {
+		if (!hasCsrfToken()) {
+			sessionUnavailableRef.current = true;
+			return null;
+		}
 		try {
 			const authResponse = await api.refresh();
 			sessionUnavailableRef.current = false;
@@ -356,8 +371,9 @@ export default function App() {
 			await loadPrivateData(authResponse.accessToken, { user: authResponse.user, tracks: tracksOverride });
 			return authResponse.accessToken;
 		} catch (error) {
-			if (error?.status === 401) {
+			if (error?.status === 401 || error?.status === 403) {
 				sessionUnavailableRef.current = true;
+				clearCsrfToken();
 			}
 			throw error;
 		}
@@ -392,7 +408,8 @@ export default function App() {
 		let token = authToken;
 
 		if (!token) {
-			if (sessionUnavailableRef.current) {
+			if (sessionUnavailableRef.current || !hasCsrfToken()) {
+				sessionUnavailableRef.current = true;
 				openAuthModal(screen, task, message);
 				return null;
 			}
@@ -421,6 +438,44 @@ export default function App() {
 		}
 	}, [authToken, clearPrivateData, openAuthModal, restoreSession]);
 
+	const refreshArtistPortal = useCallback(async (token = authToken) => {
+		if (!token) return null;
+		const [application, portalProfile] = await Promise.all([
+			api.artistApplication(token),
+			api.artistProfile(token).catch((error) => {
+				if (error?.status === 404) return null;
+				throw error;
+			}),
+		]);
+		setArtistApplication(application);
+		setArtistProfile(portalProfile);
+		return { application, portalProfile };
+	}, [authToken]);
+
+	const submitArtistApplication = useCallback(async (artistName) => executeAuthed(async (token) => {
+		const application = await api.createArtistApplication(token, { artistName });
+		setArtistApplication(application);
+		setArtistProfile(null);
+		showToast('Заявка артиста отправлена на проверку');
+		return application;
+	}), [executeAuthed, showToast]);
+
+	const uploadArtistTrack = useCallback(async (formData) => executeAuthed(async (token) => {
+		const track = await api.uploadArtistTrack(token, formData);
+		showToast('Трек опубликован в каталоге');
+		await loadPublicData();
+		await refreshArtistPortal(token);
+		return track;
+	}), [executeAuthed, loadPublicData, refreshArtistPortal, showToast]);
+
+	const uploadArtistAlbum = useCallback(async (formData) => executeAuthed(async (token) => {
+		const tracks = await api.uploadArtistAlbum(token, formData);
+		showToast('Альбом опубликован в каталоге');
+		await loadPublicData();
+		await refreshArtistPortal(token);
+		return tracks;
+	}), [executeAuthed, loadPublicData, refreshArtistPortal, showToast]);
+
 	const bootstrap = useCallback(async () => {
 		if (appRoute.view === 'resetPassword') {
 			setIsBootstrapping(false);
@@ -432,9 +487,14 @@ export default function App() {
 		setBootstrapError('');
 		try {
 			const publicData = await loadPublicData();
-			try {
-				await restoreSession(publicData.tracks);
-			} catch {
+			if (hasCsrfToken()) {
+				try {
+					await restoreSession(publicData.tracks);
+				} catch {
+					sessionUnavailableRef.current = true;
+					clearPrivateData();
+				}
+			} else {
 				sessionUnavailableRef.current = true;
 				clearPrivateData();
 			}
@@ -456,16 +516,21 @@ export default function App() {
 			return;
 		}
 
+		const controller = new AbortController();
 		const timeout = setTimeout(async () => {
 			try {
-				const result = await api.search(searchQuery.trim());
+				const result = await api.search(searchQuery.trim(), { signal: controller.signal });
 				setSearchResults(result);
-			} catch {
+			} catch (error) {
+				if (error?.name === 'AbortError') return;
 				showToast('Поиск временно недоступен', 'info');
 			}
 		}, 250);
 
-		return () => clearTimeout(timeout);
+		return () => {
+			clearTimeout(timeout);
+			controller.abort();
+		};
 	}, [searchQuery, showToast]);
 
 	useLayoutEffect(() => {
@@ -931,6 +996,7 @@ export default function App() {
 						activeView={currentNav.view}
 						navData={currentNav.data}
 						onSearch={handleSearch}
+						searchQuery={searchQuery}
 						canGoBack={canGoBack}
 						onGoBack={goBack}
 						onOpenProfile={openProfile}
@@ -984,6 +1050,11 @@ export default function App() {
 								allTracks={allTracks}
 								allArtists={artists}
 								recentActivity={profileActivity}
+								artistApplication={artistApplication}
+								artistProfile={artistProfile}
+								onSubmitArtistApplication={submitArtistApplication}
+								onUploadArtistTrack={uploadArtistTrack}
+								onUploadArtistAlbum={uploadArtistAlbum}
 							/>
 						)}
 

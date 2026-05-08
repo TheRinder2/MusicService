@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -51,6 +53,24 @@ class TrackResponse(BaseModel):
 
 class AdminTrackResponse(TrackResponse):
     year: int
+
+
+class AdminAlbumUploadTrackManifest(BaseModel):
+    clientFileName: str
+    title: str
+    trackNumber: int = Field(ge=1, le=999)
+
+    @field_validator("clientFileName", "title")
+    @classmethod
+    def validate_text_fields(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Field cannot be empty")
+        return normalized
+
+
+class AdminAlbumUploadManifest(BaseModel):
+    tracks: list[AdminAlbumUploadTrackManifest] = Field(min_length=1)
 
 
 class AdminArtistOption(BaseModel):
@@ -163,6 +183,57 @@ class AdminAlbumUpdateRequest(BaseModel):
         if not normalized:
             raise ValueError("Title cannot be empty")
         return normalized
+
+
+class ArtistApplicationCreateRequest(BaseModel):
+    artistName: str
+
+    @field_validator("artistName")
+    @classmethod
+    def validate_artist_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Artist name cannot be empty")
+        return normalized
+
+
+class ArtistApplicationResponse(BaseModel):
+    id: int
+    userId: int
+    artistName: str
+    status: str
+    artistId: int | None = None
+    artist: ArtistResponse | None = None
+    adminNote: str | None = None
+    createdAt: datetime
+    reviewedAt: datetime | None = None
+
+
+class ArtistProfileResponse(BaseModel):
+    artist: ArtistResponse
+    role: str
+
+
+class AdminArtistApplicationReviewRequest(BaseModel):
+    action: str
+    adminNote: str | None = None
+    artistId: int | None = Field(default=None, gt=0)
+
+    @field_validator("action")
+    @classmethod
+    def validate_action(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"approve", "reject"}:
+            raise ValueError("Action must be approve or reject")
+        return normalized
+
+    @field_validator("adminNote")
+    @classmethod
+    def normalize_admin_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
 
 
 class HomeResponse(BaseModel):

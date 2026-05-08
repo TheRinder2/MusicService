@@ -76,6 +76,8 @@ services:
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET: ${MINIO_BUCKET}
       ADMIN_TOKEN: ${MUSIC_ADMIN_TOKEN}
+      JWT_SECRET: ${JWT_SECRET}
+      USER_SERVICE_URL: http://${USER_SERVICE_HOST}
     depends_on:
       db:
         condition: service_healthy
@@ -115,6 +117,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN}
       COOKIE_PATH: ${COOKIE_PATH}
+      CSRF_COOKIE_PATH: ${CSRF_COOKIE_PATH:-/}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE}
       APP_BASE_URL: ${APP_BASE_URL}
       DEMO_EMAIL: ${DEMO_EMAIL}
