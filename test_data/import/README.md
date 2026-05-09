@@ -80,3 +80,22 @@ python scripts/clear_music_catalog.py --confirm
 ```
 
 Add `--delete-media` only when you also want to remove referenced MinIO objects.
+
+## Quick Internet Archive Test Import
+
+For a small legal smoke dataset without API keys, prepare a few Netlabels releases from Internet Archive:
+
+```bash
+python scripts/fetch_archive_demo_catalog.py --albums 3 --tracks-per-album 2 --max-audio-mb 4
+python scripts/import_music_library.py
+```
+
+If you want another batch without repeating the same popular releases:
+
+```bash
+python scripts/fetch_archive_demo_catalog.py --output-root test_data/import/archive_demo_page2 --albums 3 --tracks-per-album 2 --max-audio-mb 4 --page 2
+$env:IMPORT_ROOT="test_data/import/archive_demo_page2"
+python scripts/import_music_library.py
+```
+
+The script writes `licenses.json` next to the downloaded albums. Keep that file with the local demo media so every imported track can be traced back to its Internet Archive source and license URL.
