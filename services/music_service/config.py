@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     admin_token: str = "beatquest-admin"
     jwt_secret: str = "beatquest-dev-secret"
     jwt_algorithm: str = "HS256"
+    user_service_url: str = "http://user-service:8002"
 
     model_config = SettingsConfigDict(
         env_file=".env",

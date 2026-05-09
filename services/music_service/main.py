@@ -2,13 +2,16 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
+import httpx
 import jwt
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 from sqlalchemy import Select, delete, func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from config import settings
@@ -43,6 +46,26 @@ from seed import ensure_seed_data
 
 bearer_scheme = HTTPBearer(auto_error=False)
 ARTIST_APPLICATION_STATUSES = {"pending", "approved", "rejected"}
+MAX_UPLOAD_FILE_SIZE_BYTES = 20 * 1024 * 1024
+MAX_ALBUM_AUDIO_FILES = 30
+MAX_ALBUM_TRACK_COVER_FILES = 30
+ALLOWED_AUDIO_EXTENSIONS = {".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav"}
+ALLOWED_AUDIO_MIME_TYPES = {
+    "audio/aac",
+    "audio/flac",
+    "audio/m4a",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/opus",
+    "audio/wav",
+    "audio/wave",
+    "audio/x-flac",
+    "audio/x-m4a",
+    "audio/x-wav",
+}
+ALLOWED_IMAGE_EXTENSIONS = {".jpeg", ".jpg", ".png", ".webp"}
+ALLOWED_IMAGE_MIME_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 
 
 def format_duration(duration_sec: int) -> str:
@@ -70,16 +93,48 @@ def require_admin_token(x_admin_token: str | None = Header(default=None)) -> Non
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid admin token")
 
 
+def verify_access_token_with_user_service(access_token: str) -> int:
+    try:
+        response = httpx.post(
+            f"{settings.user_service_url.rstrip('/')}/internal/auth/verify-access-token",
+            json={"accessToken": access_token},
+            timeout=5.0,
+        )
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="User service is unavailable") from exc
+
+    if response.status_code == status.HTTP_401_UNAUTHORIZED:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    if response.status_code >= 400:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="User service token verification failed")
+
+    try:
+        return int(response.json()["userId"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Invalid user service response") from exc
+
+
 def get_current_user_id(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> int:
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token is required")
+    access_token = credentials.credentials
     try:
-        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = jwt.decode(access_token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from exc
     if payload.get("type") != "access" or not payload.get("sub"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-    return int(payload["sub"])
+    try:
+        token_user_id = int(payload["sub"])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from exc
+    if not payload.get("sid"):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+    verified_user_id = verify_access_token_with_user_service(access_token)
+    if verified_user_id != token_user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    return verified_user_id
 
 
 def to_track_response(track: Track) -> TrackResponse:
@@ -406,6 +461,43 @@ def normalize_file_stem(name: str, field_name: str) -> str:
     return stem
 
 
+def validate_upload_type(
+    upload_file: UploadFile,
+    field_name: str,
+    *,
+    allowed_extensions: set[str],
+    allowed_mime_types: set[str],
+    media_kind: str,
+) -> None:
+    filename = normalize_filename(upload_file.filename or "", field_name)
+    extension = Path(filename).suffix.casefold()
+    if extension not in allowed_extensions:
+        raise HTTPException(status_code=400, detail=f"Unsupported {media_kind} file type")
+    content_type = (upload_file.content_type or "").split(";", 1)[0].strip().casefold()
+    if content_type and content_type not in allowed_mime_types:
+        raise HTTPException(status_code=400, detail=f"Unsupported {media_kind} file type")
+
+
+def validate_audio_upload(upload_file: UploadFile, field_name: str = "Audio file") -> None:
+    validate_upload_type(
+        upload_file,
+        field_name,
+        allowed_extensions=ALLOWED_AUDIO_EXTENSIONS,
+        allowed_mime_types=ALLOWED_AUDIO_MIME_TYPES,
+        media_kind="audio",
+    )
+
+
+def validate_image_upload(upload_file: UploadFile, field_name: str = "Image file") -> None:
+    validate_upload_type(
+        upload_file,
+        field_name,
+        allowed_extensions=ALLOWED_IMAGE_EXTENSIONS,
+        allowed_mime_types=ALLOWED_IMAGE_MIME_TYPES,
+        media_kind="image",
+    )
+
+
 def map_upload_files_by_filename(upload_files: list[UploadFile], field_name: str) -> dict[str, UploadFile]:
     mapped_files: dict[str, UploadFile] = {}
     for upload_file in upload_files:
@@ -433,6 +525,8 @@ async def read_upload_bytes(upload_file: UploadFile, field_name: str) -> bytes:
     content = await upload_file.read()
     if not content:
         raise HTTPException(status_code=400, detail=f"{field_name} is empty")
+    if len(content) > MAX_UPLOAD_FILE_SIZE_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=f"{field_name} is too large")
     return content
 
 
@@ -460,6 +554,10 @@ def prepare_catalog_entities(
 def build_upload_key(base_path: str, slug: str, filename: str | None, fallback_extension: str) -> str:
     extension = Path(filename or "").suffix or fallback_extension
     return f"{base_path}/{slug}{extension}"
+
+
+def unique_upload_slug(slug: str) -> str:
+    return f"{slug}-{uuid4().hex[:12]}"
 
 
 def upload_media_asset(
@@ -564,11 +662,15 @@ async def create_uploaded_track_for_artist(
     track_number: int,
     audio_file: UploadFile,
     cover_file: UploadFile | None,
+    unique_media_keys: bool = False,
 ) -> Track:
     normalized_title = normalize_required_text(title, "Title")
     normalized_album_title = normalize_required_text(album_title, "Album title")
     normalized_genre_name = normalize_required_text(genre_name, "Genre name")
     validate_admin_numeric_inputs(year, gradient, track_number)
+    validate_audio_upload(audio_file)
+    if cover_file is not None:
+        validate_image_upload(cover_file, "Cover file")
 
     audio_bytes = await read_upload_bytes(audio_file, "Audio file")
     duration_sec = detect_upload_duration(audio_file, audio_bytes)
@@ -578,6 +680,8 @@ async def create_uploaded_track_for_artist(
     ensure_track_not_duplicate(db, normalized_title, artist.id)
 
     track_slug = sanitize_slug(f"{artist.name}-{normalized_album_title}-{normalized_title}")
+    if unique_media_keys:
+        track_slug = unique_upload_slug(track_slug)
     audio_key = upload_media_asset(
         "audio/uploads",
         track_slug,
@@ -589,16 +693,15 @@ async def create_uploaded_track_for_artist(
 
     cover_key = None
     if cover_file is not None:
-        cover_bytes = await cover_file.read()
-        if cover_bytes:
-            cover_key = upload_media_asset(
-                "covers/uploads",
-                track_slug,
-                cover_file.filename,
-                cover_bytes,
-                cover_file.content_type,
-                ".jpg",
-            )
+        cover_bytes = await read_upload_bytes(cover_file, "Cover file")
+        cover_key = upload_media_asset(
+            "covers/uploads",
+            track_slug,
+            cover_file.filename,
+            cover_bytes,
+            cover_file.content_type,
+            ".jpg",
+        )
 
     apply_album_artwork(album, artist, cover_key)
 
@@ -628,6 +731,7 @@ async def create_uploaded_album_for_artist(
     album_cover_file: UploadFile,
     audio_files: list[UploadFile],
     track_cover_files: list[UploadFile],
+    unique_media_keys: bool = False,
 ) -> list[int]:
     normalized_album_title = normalize_required_text(album_title, "Album title")
     normalized_genre_name = normalize_required_text(genre_name, "Genre name")
@@ -635,9 +739,20 @@ async def create_uploaded_album_for_artist(
     parsed_manifest = parse_album_upload_manifest(manifest)
     if len(parsed_manifest.tracks) != len(audio_files):
         raise HTTPException(status_code=400, detail="Manifest tracks count must match audio_files count")
+    if not audio_files:
+        raise HTTPException(status_code=400, detail="Audio files are required")
+    if len(audio_files) > MAX_ALBUM_AUDIO_FILES:
+        raise HTTPException(status_code=400, detail=f"Album upload can contain up to {MAX_ALBUM_AUDIO_FILES} audio files")
+    if len(track_cover_files) > MAX_ALBUM_TRACK_COVER_FILES:
+        raise HTTPException(status_code=400, detail=f"Album upload can contain up to {MAX_ALBUM_TRACK_COVER_FILES} track cover files")
 
     audio_files_by_name = map_upload_files_by_filename(audio_files, "Audio file")
     track_cover_files_by_stem = map_upload_files_by_stem(track_cover_files, "Track cover file")
+    validate_image_upload(album_cover_file, "Album cover file")
+    for audio_upload in audio_files:
+        validate_audio_upload(audio_upload)
+    for track_cover_upload in track_cover_files:
+        validate_image_upload(track_cover_upload, "Track cover file")
     album_cover_bytes = await read_upload_bytes(album_cover_file, "Album cover file")
 
     genre = get_or_create_genre(db, normalized_genre_name, gradient)
@@ -689,6 +804,8 @@ async def create_uploaded_album_for_artist(
         )
 
     album_slug = sanitize_slug(f"{artist.name}-{normalized_album_title}")
+    if unique_media_keys:
+        album_slug = unique_upload_slug(album_slug)
     album_cover_key = upload_media_asset(
         "covers/albums/uploads",
         album_slug,
@@ -703,6 +820,8 @@ async def create_uploaded_album_for_artist(
     for prepared_track in prepared_tracks:
         track_title = prepared_track["title"]
         track_slug = sanitize_slug(f"{artist.name}-{normalized_album_title}-{track_title}")
+        if unique_media_keys:
+            track_slug = unique_upload_slug(track_slug)
 
         audio_upload = prepared_track["audio_upload"]
         audio_key = upload_media_asset(
@@ -717,16 +836,15 @@ async def create_uploaded_album_for_artist(
         track_cover_upload = prepared_track["cover_upload"]
         track_cover_key = None
         if track_cover_upload is not None:
-            track_cover_bytes = await track_cover_upload.read()
-            if track_cover_bytes:
-                track_cover_key = upload_media_asset(
-                    "covers/tracks/uploads",
-                    track_slug,
-                    track_cover_upload.filename,
-                    track_cover_bytes,
-                    track_cover_upload.content_type,
-                    ".jpg",
-                )
+            track_cover_bytes = await read_upload_bytes(track_cover_upload, "Track cover file")
+            track_cover_key = upload_media_asset(
+                "covers/tracks/uploads",
+                track_slug,
+                track_cover_upload.filename,
+                track_cover_bytes,
+                track_cover_upload.content_type,
+                ".jpg",
+            )
 
         created_track = create_track_record(
             db,
@@ -923,6 +1041,7 @@ def create_my_artist_application(
     current_user_id: int = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ):
+    ensure_unique_artist_name(db, payload.artistName)
     active_application = db.execute(
         select(ArtistApplication)
         .where(
@@ -940,7 +1059,11 @@ def create_my_artist_application(
         status="pending",
     )
     db.add(application)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Artist application already exists") from exc
     created_application = db.execute(
         select(ArtistApplication)
         .options(joinedload(ArtistApplication.artist))
@@ -988,6 +1111,7 @@ async def upload_artist_track(
         track_number=track_number,
         audio_file=audio_file,
         cover_file=cover_file,
+        unique_media_keys=True,
     )
     sync_track_sequence(db)
     db.commit()
@@ -1028,6 +1152,7 @@ async def upload_artist_album(
         album_cover_file=album_cover_file,
         audio_files=audio_files,
         track_cover_files=track_cover_files,
+        unique_media_keys=True,
     )
     sync_track_sequence(db)
     db.commit()
@@ -1131,11 +1256,12 @@ def review_admin_artist_application(
         db.refresh(application)
         return to_artist_application_response(application)
 
-    artist = db.get(Artist, payload.artistId) if payload.artistId else None
-    if payload.artistId and artist is None:
-        raise HTTPException(status_code=404, detail="Artist not found")
-    if artist is None:
-        artist = get_or_create_artist(db, application.artist_name, gradient=0)
+    if payload.artistId:
+        raise HTTPException(status_code=400, detail="Linking existing artists is not supported for artist applications")
+    ensure_unique_artist_name(db, application.artist_name)
+    artist = Artist(name=application.artist_name, gradient=0)
+    db.add(artist)
+    db.flush()
 
     existing_membership = db.execute(
         select(ArtistMembership).where(
@@ -1244,6 +1370,10 @@ def delete_admin_artist(artist_id: int, db: Session = Depends(get_db)):
     track_count = db.scalar(select(func.count(Track.id)).where(Track.artist_id == artist_id)) or 0
     if album_count or track_count:
         raise HTTPException(status_code=409, detail="Artist still has albums or tracks in the catalog")
+    membership_count = db.scalar(select(func.count(ArtistMembership.id)).where(ArtistMembership.artist_id == artist_id)) or 0
+    application_count = db.scalar(select(func.count(ArtistApplication.id)).where(ArtistApplication.artist_id == artist_id)) or 0
+    if membership_count or application_count:
+        raise HTTPException(status_code=409, detail="Artist still has artist portal ownership records")
     db.delete(artist)
     db.commit()
 

@@ -736,7 +736,10 @@ export default function App() {
 			setArtistApplications((prev) => prev.filter((item) => item.id !== application.id));
 			await Promise.all([loadOptions(adminToken), loadArtistApplications(adminToken)]);
 		} catch (error) {
-			setPageError(error.message || 'Не удалось обработать заявку артиста');
+			const message = error.message === 'Artist with this name already exists'
+				? 'Артист с таким именем уже есть в каталоге. Автоматически выдать права на существующего артиста нельзя.'
+				: error.message;
+			setPageError(message || 'Не удалось обработать заявку артиста');
 		} finally {
 			setReviewingApplicationId(null);
 		}

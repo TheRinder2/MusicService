@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { HeartIcon, NoteIcon, SparkleIcon, ClockIcon, GridIcon, ListIcon, CheckIcon } from '../Icons';
@@ -78,14 +78,33 @@ export default function ProfileView({
 	const [artistAlbumForm, setArtistAlbumForm] = useState(emptyArtistAlbumForm);
 	const [artistAlbumTracks, setArtistAlbumTracks] = useState([]);
 	const [artistPortalError, setArtistPortalError] = useState('');
-	const [isArtistActionPending, setIsArtistActionPending] = useState(false);
+	const [isArtistApplicationPending, setIsArtistApplicationPending] = useState(false);
+	const [isArtistTrackUploading, setIsArtistTrackUploading] = useState(false);
+	const [isArtistAlbumUploading, setIsArtistAlbumUploading] = useState(false);
 	const [showArtistRequestModal, setShowArtistRequestModal] = useState(false);
 	const artistTrackFormRef = useRef(null);
 	const artistAlbumFormRef = useRef(null);
+	const artistRequestButtonRef = useRef(null);
 	const likedList = allTracks.filter(t => likedTracks.has(t.id));
 
 	// Артисты, на которых подписан пользователь
 	const followedList = allArtists.filter(a => followedArtists?.has(a.id));
+
+	const closeArtistRequestModal = useCallback(() => {
+		setShowArtistRequestModal(false);
+		artistRequestButtonRef.current?.focus();
+	}, []);
+
+	useEffect(() => {
+		if (!showArtistRequestModal) return undefined;
+		const handleKeyDown = (event) => {
+			if (event.key === 'Escape') {
+				closeArtistRequestModal();
+			}
+		};
+		window.addEventListener('keydown', handleKeyDown);
+		return () => window.removeEventListener('keydown', handleKeyDown);
+	}, [showArtistRequestModal, closeArtistRequestModal]);
 
 	const stats = STATS_DEF.map(s => ({
 		...s,
@@ -108,7 +127,7 @@ export default function ProfileView({
 		const artistName = artistNameDraft.trim();
 		if (!artistName || !onSubmitArtistApplication) return;
 		setArtistPortalError('');
-		setIsArtistActionPending(true);
+		setIsArtistApplicationPending(true);
 		try {
 			await onSubmitArtistApplication(artistName);
 			setArtistNameDraft('');
@@ -116,7 +135,7 @@ export default function ProfileView({
 		} catch (error) {
 			setArtistPortalError(error?.message || 'Не удалось отправить заявку');
 		} finally {
-			setIsArtistActionPending(false);
+			setIsArtistApplicationPending(false);
 		}
 	};
 
@@ -124,7 +143,7 @@ export default function ProfileView({
 		event.preventDefault();
 		if (!artistTrackForm.audioFile || !onUploadArtistTrack) return;
 		setArtistPortalError('');
-		setIsArtistActionPending(true);
+		setIsArtistTrackUploading(true);
 		const formData = new FormData();
 		formData.append('title', artistTrackForm.title.trim());
 		formData.append('album_title', artistTrackForm.albumTitle.trim());
@@ -143,7 +162,7 @@ export default function ProfileView({
 		} catch (error) {
 			setArtistPortalError(error?.message || 'Не удалось загрузить трек');
 		} finally {
-			setIsArtistActionPending(false);
+			setIsArtistTrackUploading(false);
 		}
 	};
 
@@ -157,7 +176,7 @@ export default function ProfileView({
 		event.preventDefault();
 		if (!artistAlbumForm.albumCoverFile || !artistAlbumForm.audioFiles.length || !onUploadArtistAlbum) return;
 		setArtistPortalError('');
-		setIsArtistActionPending(true);
+		setIsArtistAlbumUploading(true);
 		const formData = new FormData();
 		formData.append('album_title', artistAlbumForm.albumTitle.trim());
 		formData.append('genre_name', artistAlbumForm.genreName.trim());
@@ -175,7 +194,7 @@ export default function ProfileView({
 		} catch (error) {
 			setArtistPortalError(error?.message || 'Не удалось загрузить альбом');
 		} finally {
-			setIsArtistActionPending(false);
+			setIsArtistAlbumUploading(false);
 		}
 	};
 
@@ -252,7 +271,7 @@ export default function ProfileView({
 
 					{!artistProfile && !artistApplication ? (
 						<div className="artist-portal-actions">
-							<button className="detail-play-btn" onClick={() => { setArtistPortalError(''); setShowArtistRequestModal(true); }}>
+							<button ref={artistRequestButtonRef} className="detail-play-btn" type="button" onClick={() => { setArtistPortalError(''); setShowArtistRequestModal(true); }}>
 								Стать артистом
 							</button>
 						</div>
@@ -289,6 +308,9 @@ export default function ProfileView({
 									<ArtistField label="Год">
 										<input className="artist-input" type="number" min="1900" max="2100" value={artistTrackForm.year} onChange={(event) => setArtistTrackValue('year', Number(event.target.value))} required />
 									</ArtistField>
+									<ArtistField label="Градиент">
+										<input className="artist-input" type="number" min="0" max="11" value={artistTrackForm.gradient} onChange={(event) => setArtistTrackValue('gradient', Number(event.target.value))} required />
+									</ArtistField>
 									<ArtistField label="№">
 										<input className="artist-input" type="number" min="1" max="999" value={artistTrackForm.trackNumber} onChange={(event) => setArtistTrackValue('trackNumber', Number(event.target.value))} required />
 									</ArtistField>
@@ -299,8 +321,8 @@ export default function ProfileView({
 								<ArtistField label="Обложка">
 									<input className="artist-file" type="file" accept="image/*" onChange={(event) => setArtistTrackValue('coverFile', event.target.files?.[0] ?? null)} />
 								</ArtistField>
-								<button className="detail-play-btn" disabled={isArtistActionPending || !artistTrackForm.audioFile}>
-									{isArtistActionPending ? 'Публикуем...' : 'Опубликовать трек'}
+								<button className="detail-play-btn" disabled={isArtistTrackUploading || !artistTrackForm.audioFile}>
+									{isArtistTrackUploading ? 'Публикуем...' : 'Опубликовать трек'}
 								</button>
 							</form>
 
@@ -336,8 +358,8 @@ export default function ProfileView({
 										))}
 									</div>
 								) : null}
-								<button className="detail-play-btn" disabled={isArtistActionPending || !artistAlbumForm.audioFiles.length || !artistAlbumForm.albumCoverFile}>
-									{isArtistActionPending ? 'Публикуем...' : 'Опубликовать альбом'}
+								<button className="detail-play-btn" disabled={isArtistAlbumUploading || !artistAlbumForm.audioFiles.length || !artistAlbumForm.albumCoverFile}>
+									{isArtistAlbumUploading ? 'Публикуем...' : 'Опубликовать альбом'}
 								</button>
 							</form>
 						</div>
@@ -346,10 +368,16 @@ export default function ProfileView({
 			</section>
 
 			{showArtistRequestModal ? (
-				<div className="modal-backdrop" onClick={() => setShowArtistRequestModal(false)}>
-					<div className="artist-request-modal" onClick={(event) => event.stopPropagation()}>
+				<div className="modal-backdrop" onClick={closeArtistRequestModal}>
+					<div
+						className="artist-request-modal"
+						role="dialog"
+						aria-modal="true"
+						aria-labelledby="artist-request-title"
+						onClick={(event) => event.stopPropagation()}
+					>
 						<div className="section-header">
-							<h3 className="section-title">Заявка на роль артиста</h3>
+							<h3 className="section-title" id="artist-request-title">Заявка на роль артиста</h3>
 						</div>
 						<div className="artist-portal-copy">
 							<p>1. Укажите имя сольного артиста или группы.</p>
@@ -368,11 +396,11 @@ export default function ProfileView({
 								/>
 							</ArtistField>
 							<div className="artist-modal-actions">
-								<button className="auth-secondary-btn" type="button" onClick={() => setShowArtistRequestModal(false)}>
+								<button className="auth-secondary-btn" type="button" onClick={closeArtistRequestModal}>
 									Отмена
 								</button>
-								<button className="detail-play-btn" disabled={isArtistActionPending || !artistNameDraft.trim()}>
-									{isArtistActionPending ? 'Отправляем...' : 'Отправить заявку'}
+								<button className="detail-play-btn" disabled={isArtistApplicationPending || !artistNameDraft.trim()}>
+									{isArtistApplicationPending ? 'Отправляем...' : 'Отправить заявку'}
 								</button>
 							</div>
 						</form>

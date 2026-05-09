@@ -71,6 +71,35 @@ def test_register_returns_access_token_and_refresh_cookie(client):
     assert get_test_cookie_paths(client, "beatquest_csrf_token") == ["/"]
 
 
+def test_internal_access_token_verifier_accepts_active_session(client):
+    response = register_user(client)
+
+    verified = client.post(
+        "/internal/auth/verify-access-token",
+        json={"accessToken": response.json()["accessToken"]},
+    )
+
+    assert verified.status_code == 200
+    assert verified.json()["userId"] == response.json()["user"]["id"]
+
+
+def test_internal_access_token_verifier_rejects_revoked_session(client):
+    response = register_user(client)
+    access_token = response.json()["accessToken"]
+    logout = client.post(
+        "/auth/logout-all",
+        headers={**csrf_headers(client), "Authorization": f"Bearer {access_token}"},
+    )
+    assert logout.status_code == 200
+
+    verified = client.post(
+        "/internal/auth/verify-access-token",
+        json={"accessToken": access_token},
+    )
+
+    assert verified.status_code == 401
+
+
 def test_login_rejects_invalid_credentials_without_revealing_email(client):
     register_user(client)
 
