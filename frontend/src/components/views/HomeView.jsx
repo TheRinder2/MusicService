@@ -1,6 +1,6 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
-import { PlayIcon, PauseIcon, ChevronRightIcon } from '../Icons';
+import { PlayIcon, ChevronRightIcon } from '../Icons';
 
 function getGreeting() {
 	const h = new Date().getHours();

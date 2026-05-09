@@ -25,6 +25,8 @@ from schemas import (
     HistoryCreateRequest,
     HistoryEntryResponse,
     IdListResponse,
+    InternalAccessTokenVerifyRequest,
+    InternalAccessTokenVerifyResponse,
     InteractionCreateRequest,
     InteractionResponse,
     InternalUserSignalsResponse,
@@ -152,7 +154,7 @@ def create_auth_session(db: Session, user: User, request: Request) -> tuple[str,
     db.add(auth_session)
     db.commit()
 
-    access_token, access_expires_at = create_access_token(user)
+    access_token, access_expires_at = create_access_token(user, session_id=session_id)
     return refresh_token, build_token_response(user, access_token, access_expires_at), auth_session
 
 
@@ -168,7 +170,7 @@ def rotate_auth_session(db: Session, session: AuthSession, user: User, request: 
     session.ip_address = get_client_ip(request)
     db.commit()
 
-    access_token, access_expires_at = create_access_token(user)
+    access_token, access_expires_at = create_access_token(user, session_id=session.session_id)
     return refresh_token, build_token_response(user, access_token, access_expires_at)
 
 
@@ -646,3 +648,28 @@ def get_internal_user_signals(user_id: int, db: Session = Depends(get_db)):
         followedArtistIds=followed_artist_ids,
         playlistTrackIds=playlist_track_ids,
     )
+
+
+@app.post("/internal/auth/verify-access-token", response_model=InternalAccessTokenVerifyResponse)
+def verify_internal_access_token(payload: InternalAccessTokenVerifyRequest, db: Session = Depends(get_db)):
+    token_payload = decode_token(payload.accessToken, expected_type="access")
+    try:
+        user_id = int(token_payload["sub"])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный токен") from exc
+
+    session_id = token_payload.get("sid")
+    if not session_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный токен")
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пользователь не найден")
+
+    auth_session = db.execute(
+        select(AuthSession).where(AuthSession.user_id == user_id, AuthSession.session_id == session_id)
+    ).scalar_one_or_none()
+    if auth_session is None or auth_session.revoked_at is not None or auth_session.expires_at <= now_utc():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный токен")
+
+    return InternalAccessTokenVerifyResponse(userId=user_id)

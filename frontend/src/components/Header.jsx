@@ -1,10 +1,10 @@
-import { useState } from 'react';
 import { SearchIcon, SunIcon, MoonIcon, PersonIcon, ChevronLeftIcon } from './Icons';
 
 
 function getTitle(view, navData) {
 	switch (view) {
 		case 'home': return 'Главная';
+		case 'wave': return 'Волна';
 		case 'search': return 'Поиск';
 		case 'library': return 'Медиатека';
 		case 'profile': return 'Профиль';
@@ -29,12 +29,10 @@ export default function Header({
 	onOpenAuth,
 	isAuthenticated,
 	profile,
+	searchQuery = '',
 }) {
-	const [query, setQuery] = useState('');
-
 	const handleSearch = (event) => {
 		const value = event.target.value;
-		setQuery(value);
 		onSearch?.(value);
 	};
 
@@ -55,14 +53,15 @@ export default function Header({
 					className="search-input"
 					type="text"
 					placeholder="Треки, артисты, альбомы..."
-					value={query}
+					value={searchQuery}
 					onChange={handleSearch}
 				/>
-				{query && (
+				{searchQuery && (
 					<button
 						className="search-clear"
-						onClick={() => { setQuery(''); onSearch?.(''); }}
+						onClick={() => onSearch?.('')}
 						title="Очистить"
+						aria-label="Очистить поиск"
 					>
 						×
 					</button>
@@ -74,6 +73,7 @@ export default function Header({
 					className="theme-toggle"
 					onClick={(event) => onToggleTheme?.(event)}
 					title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+					aria-label={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
 				>
 					<div className="theme-toggle-track">
 						<div className="theme-toggle-thumb">
@@ -89,7 +89,7 @@ export default function Header({
 				</button>
 
 				{isAuthenticated ? (
-					<button className="auth-chip" onClick={onOpenProfile} title="Открыть профиль">
+					<button className="auth-chip" onClick={onOpenProfile} title="Открыть профиль" aria-label="Открыть профиль">
 						<div className="user-avatar">
 							<PersonIcon size={18} style={{ color: 'var(--bg-base)' }} />
 						</div>
@@ -99,7 +99,7 @@ export default function Header({
 						</div>
 					</button>
 				) : (
-					<button className="auth-primary-btn" onClick={onOpenAuth}>
+					<button className="auth-primary-btn" onClick={onOpenAuth} aria-label="Войти">
 						<PersonIcon size={16} />
 						Войти
 					</button>

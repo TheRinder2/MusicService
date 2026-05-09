@@ -1,6 +1,7 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { PlayIcon, PauseIcon, SparkleIcon, CheckIcon } from '../Icons';
+import { formatCountRu, pluralizeRu } from '../../utils/plural';
 
 export default function ArtistDetailView({
 	artist, currentTrack, isPlaying, onPlay, likedTracks, onToggleLike, onNavigate,
@@ -36,7 +37,7 @@ export default function ArtistDetailView({
 					</div>
 					<h1 className="artist-hero-name">{artist.name}</h1>
 					<p className="artist-hero-followers">
-						{artist.followers} ежемесячных слушателей
+						{formatCountRu(artist.followers, 'ежемесячный слушатель', 'ежемесячных слушателя', 'ежемесячных слушателей')}
 						{isFollowed && (
 							<span className="artist-followed-badge">
 								<CheckIcon size={13} /> Вы подписаны
@@ -132,21 +133,21 @@ export default function ArtistDetailView({
 						<p className="artist-bio-desc">
 							{artist.name} — один из самых самобытных исполнителей в жанре{' '}
 							{artistTracks[0]?.genre ?? 'Electronic'}.
-							Собрал аудиторию {artist.followers} ежемесячных слушателей благодаря уникальному звуку
+							Собрал аудиторию {formatCountRu(artist.followers, 'ежемесячный слушатель', 'ежемесячных слушателя', 'ежемесячных слушателей')} благодаря уникальному звуку
 							и неповторимой атмосфере треков.
 						</p>
 						<div className="artist-bio-stats">
 							<div className="artist-bio-stat">
 								<span className="artist-bio-stat-val">{artist.followers}</span>
-								<span className="artist-bio-stat-lab">Слушателей</span>
+								<span className="artist-bio-stat-lab">{pluralizeRu(artist.followers, 'Слушатель', 'Слушателя', 'Слушателей')}</span>
 							</div>
 							<div className="artist-bio-stat">
 								<span className="artist-bio-stat-val">{artistTracks.length}</span>
-								<span className="artist-bio-stat-lab">Треков</span>
+								<span className="artist-bio-stat-lab">{pluralizeRu(artistTracks.length, 'Трек', 'Трека', 'Треков')}</span>
 							</div>
 							<div className="artist-bio-stat">
 								<span className="artist-bio-stat-val">{artistAlbums.length}</span>
-								<span className="artist-bio-stat-lab">Альбомов</span>
+								<span className="artist-bio-stat-lab">{pluralizeRu(artistAlbums.length, 'Альбом', 'Альбома', 'Альбомов')}</span>
 							</div>
 						</div>
 					</div>

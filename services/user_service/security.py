@@ -79,7 +79,7 @@ def validate_password_strength(password: str, *, email: str | None = None, usern
         raise ValueError("Пароль не должен содержать ваше имя пользователя")
 
 
-def create_access_token(user: User) -> tuple[str, datetime]:
+def create_access_token(user: User, *, session_id: str | None = None) -> tuple[str, datetime]:
     issued_at = now_utc()
     expires_at = issued_at + timedelta(minutes=settings.access_token_ttl_minutes)
     payload = {
@@ -89,6 +89,8 @@ def create_access_token(user: User) -> tuple[str, datetime]:
         "iat": issued_at,
         "exp": expires_at,
     }
+    if session_id is not None:
+        payload["sid"] = session_id
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm), expires_at
 
 
@@ -125,7 +127,11 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Токен не передан")
 
     payload = decode_token(credentials.credentials, expected_type=TOKEN_TYPE_ACCESS)
-    user = db.get(User, int(payload["sub"]))
+    try:
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Недействительный токен") from exc
+    user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пользователь не найден")
     return user
@@ -174,7 +180,7 @@ def set_csrf_cookie(response: Response, csrf_token: str, expires_at: datetime) -
         secure=settings.cookie_secure,
         samesite=settings.cookie_same_site,
         domain=settings.cookie_domain,
-        path=settings.cookie_path,
+        path=settings.csrf_cookie_path,
     )
 
 
@@ -182,7 +188,7 @@ def clear_csrf_cookie(response: Response) -> None:
     response.delete_cookie(
         key=settings.csrf_cookie_name,
         domain=settings.cookie_domain,
-        path=settings.cookie_path,
+        path=settings.csrf_cookie_path,
         secure=settings.cookie_secure,
         samesite=settings.cookie_same_site,
     )

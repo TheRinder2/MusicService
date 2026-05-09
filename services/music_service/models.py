@@ -1,4 +1,6 @@
-from sqlalchemy import ForeignKey, Integer, String, Text
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -26,6 +28,45 @@ class Artist(Base):
 
     albums: Mapped[list["Album"]] = relationship(back_populates="artist")
     tracks: Mapped[list["Track"]] = relationship(back_populates="artist")
+    applications: Mapped[list["ArtistApplication"]] = relationship(back_populates="artist")
+    memberships: Mapped[list["ArtistMembership"]] = relationship(back_populates="artist")
+
+
+class ArtistApplication(Base):
+    __tablename__ = "artist_applications"
+    __table_args__ = (
+        Index(
+            "uq_artist_applications_active_user",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'approved')"),
+            sqlite_where=text("status IN ('pending', 'approved')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    artist_name: Mapped[str] = mapped_column(String(180), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    artist_id: Mapped[int | None] = mapped_column(ForeignKey("artists.id"), nullable=True, index=True)
+    admin_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    artist: Mapped["Artist | None"] = relationship(back_populates="applications")
+
+
+class ArtistMembership(Base):
+    __tablename__ = "artist_memberships"
+    __table_args__ = (UniqueConstraint("user_id", "artist_id", name="uq_artist_membership_user_artist"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"), index=True)
+    role: Mapped[str] = mapped_column(String(40), default="owner")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    artist: Mapped["Artist"] = relationship(back_populates="memberships")
 
 
 class Album(Base):

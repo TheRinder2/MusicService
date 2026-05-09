@@ -5,6 +5,7 @@ import Player from './components/Player';
 import HomeView from './components/views/HomeView';
 import SearchView from './components/views/SearchView';
 import LibraryView from './components/views/LibraryView';
+import WaveView from './components/views/WaveView';
 import ProfileView from './components/views/ProfileView';
 import PlaylistDetailView from './components/views/PlaylistDetailView';
 import AlbumDetailView from './components/views/AlbumDetailView';
@@ -17,7 +18,7 @@ import QueuePanel from './components/QueuePanel';
 import Toast from './components/Toast';
 import AuthModal from './components/AuthModal';
 import ResetPasswordPage from './components/ResetPasswordPage';
-import { api } from './api/client';
+import { api, clearCsrfToken, hasCsrfToken } from './api/client';
 
 
 const AUTH_DEBUG_ENABLED = String(import.meta.env.VITE_AUTH_DEBUG || '').toLowerCase() === 'true';
@@ -189,8 +190,11 @@ export default function App() {
 	const [historyEntries, setHistoryEntries] = useState([]);
 	const [followedArtists, setFollowedArtists] = useState(new Set());
 	const [likedTracks, setLikedTracks] = useState(new Set());
+	const [artistApplication, setArtistApplication] = useState(null);
+	const [artistProfile, setArtistProfile] = useState(null);
 	const [searchResults, setSearchResults] = useState({ tracks: [], albums: [], artists: [] });
 	const [recommendations, setRecommendations] = useState([]);
+	const [waveState, setWaveState] = useState({ activeMode: '', tracks: [], modelInfo: null, isLoading: false });
 	const [isBootstrapping, setIsBootstrapping] = useState(true);
 	const [bootstrapError, setBootstrapError] = useState('');
 
@@ -262,7 +266,10 @@ export default function App() {
 		setHistoryEntries([]);
 		setFollowedArtists(new Set());
 		setLikedTracks(new Set());
+		setArtistApplication(null);
+		setArtistProfile(null);
 		setRecommendations([]);
+		setWaveState({ activeMode: '', tracks: [], modelInfo: null, isLoading: false });
 		setShowCreatePlaylist(false);
 		setEditingPlaylist(null);
 		setAddingTracksToPlaylist(null);
@@ -300,40 +307,45 @@ export default function App() {
 	}, []);
 
 	const loadPublicData = useCallback(async () => {
-		const [home, tracks, albumList, artistList, genreList] = await Promise.all([
+		const [home, catalogTracks, albumList, artistList, genreList] = await Promise.all([
 			api.musicHome(),
-			api.tracks('limit=100&sort=popular'),
+			api.tracks('limit=500&sort=title'),
 			api.albums('limit=50'),
 			api.artists('limit=30'),
 			api.genres(),
 		]);
 
-		const hydratedAlbums = withAlbumTracks(albumList, tracks);
-		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, tracks);
+		const hydratedAlbums = withAlbumTracks(albumList, catalogTracks);
+		const hydratedHomeAlbums = withAlbumTracks(home.featuredAlbums, catalogTracks);
 
 		setHomeData({ ...home, featuredAlbums: hydratedHomeAlbums });
-		setAllTracks(tracks);
+		setAllTracks(catalogTracks);
 		setAlbums(hydratedAlbums);
 		setArtists(artistList);
 		setGenres(genreList);
-		setQueue(tracks.slice(0, 15));
+		setQueue(catalogTracks.slice(0, 15));
 		setCurrentTrack((prev) => {
-			if (!tracks.length) return null;
-			if (!prev) return tracks[0];
-			return tracks.find((track) => track.id === prev.id) ?? tracks[0];
+			if (!catalogTracks.length) return null;
+			if (!prev) return catalogTracks[0];
+			return catalogTracks.find((track) => track.id === prev.id) ?? catalogTracks[0];
 		});
 
-		return { tracks };
+		return { tracks: catalogTracks };
 	}, []);
 
 	const loadPrivateData = useCallback(async (token, options = {}) => {
 		const privateTracks = options.tracks ?? tracksRef.current;
 		const me = options.user ?? await api.me(token);
-		const [likes, history, playlistList, follows] = await Promise.all([
+		const [likes, history, playlistList, follows, application, artistPortalProfile] = await Promise.all([
 			api.likes(token),
 			api.history(token),
 			api.playlists(token),
 			api.follows(token),
+			api.artistApplication(token),
+			api.artistProfile(token).catch((error) => {
+				if (error?.status === 404) return null;
+				throw error;
+			}),
 		]);
 
 		setProfile(me);
@@ -341,6 +353,8 @@ export default function App() {
 		setHistoryEntries(history);
 		hydrateAndSetPlaylists(playlistList, privateTracks);
 		setFollowedArtists(new Set(follows.ids));
+		setArtistApplication(application);
+		setArtistProfile(artistPortalProfile);
 
 		const recommendationResponse = await api.recommendations(me.id);
 		setRecommendations(recommendationResponse.recommendations ?? []);
@@ -348,6 +362,10 @@ export default function App() {
 	}, [hydrateAndSetPlaylists]);
 
 	const restoreSession = useCallback(async (tracksOverride = tracksRef.current) => {
+		if (!hasCsrfToken()) {
+			sessionUnavailableRef.current = true;
+			return null;
+		}
 		try {
 			const authResponse = await api.refresh();
 			sessionUnavailableRef.current = false;
@@ -356,8 +374,9 @@ export default function App() {
 			await loadPrivateData(authResponse.accessToken, { user: authResponse.user, tracks: tracksOverride });
 			return authResponse.accessToken;
 		} catch (error) {
-			if (error?.status === 401) {
+			if (error?.status === 401 || error?.status === 403) {
 				sessionUnavailableRef.current = true;
+				clearCsrfToken();
 			}
 			throw error;
 		}
@@ -392,7 +411,8 @@ export default function App() {
 		let token = authToken;
 
 		if (!token) {
-			if (sessionUnavailableRef.current) {
+			if (sessionUnavailableRef.current || !hasCsrfToken()) {
+				sessionUnavailableRef.current = true;
 				openAuthModal(screen, task, message);
 				return null;
 			}
@@ -421,6 +441,44 @@ export default function App() {
 		}
 	}, [authToken, clearPrivateData, openAuthModal, restoreSession]);
 
+	const refreshArtistPortal = useCallback(async (token = authToken) => {
+		if (!token) return null;
+		const [application, portalProfile] = await Promise.all([
+			api.artistApplication(token),
+			api.artistProfile(token).catch((error) => {
+				if (error?.status === 404) return null;
+				throw error;
+			}),
+		]);
+		setArtistApplication(application);
+		setArtistProfile(portalProfile);
+		return { application, portalProfile };
+	}, [authToken]);
+
+	const submitArtistApplication = useCallback(async (artistName) => executeAuthed(async (token) => {
+		const application = await api.createArtistApplication(token, { artistName });
+		setArtistApplication(application);
+		setArtistProfile(null);
+		showToast('Заявка артиста отправлена на проверку');
+		return application;
+	}), [executeAuthed, showToast]);
+
+	const uploadArtistTrack = useCallback(async (formData) => executeAuthed(async (token) => {
+		const track = await api.uploadArtistTrack(token, formData);
+		showToast('Трек опубликован в каталоге');
+		await loadPublicData();
+		await refreshArtistPortal(token);
+		return track;
+	}), [executeAuthed, loadPublicData, refreshArtistPortal, showToast]);
+
+	const uploadArtistAlbum = useCallback(async (formData) => executeAuthed(async (token) => {
+		const tracks = await api.uploadArtistAlbum(token, formData);
+		showToast('Альбом опубликован в каталоге');
+		await loadPublicData();
+		await refreshArtistPortal(token);
+		return tracks;
+	}), [executeAuthed, loadPublicData, refreshArtistPortal, showToast]);
+
 	const bootstrap = useCallback(async () => {
 		if (appRoute.view === 'resetPassword') {
 			setIsBootstrapping(false);
@@ -432,9 +490,14 @@ export default function App() {
 		setBootstrapError('');
 		try {
 			const publicData = await loadPublicData();
-			try {
-				await restoreSession(publicData.tracks);
-			} catch {
+			if (hasCsrfToken()) {
+				try {
+					await restoreSession(publicData.tracks);
+				} catch {
+					sessionUnavailableRef.current = true;
+					clearPrivateData();
+				}
+			} else {
 				sessionUnavailableRef.current = true;
 				clearPrivateData();
 			}
@@ -456,16 +519,21 @@ export default function App() {
 			return;
 		}
 
+		const controller = new AbortController();
 		const timeout = setTimeout(async () => {
 			try {
-				const result = await api.search(searchQuery.trim());
+				const result = await api.search(searchQuery.trim(), { signal: controller.signal });
 				setSearchResults(result);
-			} catch {
+			} catch (error) {
+				if (error?.name === 'AbortError') return;
 				showToast('Поиск временно недоступен', 'info');
 			}
 		}, 250);
 
-		return () => clearTimeout(timeout);
+		return () => {
+			clearTimeout(timeout);
+			controller.abort();
+		};
 	}, [searchQuery, showToast]);
 
 	useLayoutEffect(() => {
@@ -837,6 +905,40 @@ export default function App() {
 		setIsPlaying(true);
 	};
 
+	const startWave = useCallback(async (mode) => {
+		setWaveState((prev) => ({ ...prev, activeMode: mode, isLoading: true }));
+		try {
+			const wave = await executeAuthed(async (token) => {
+				const user = profile ?? await api.me(token);
+				return api.wave(token, user.id, mode, 30);
+			}, { message: 'Войдите, чтобы запустить персональную Волну' });
+			if (!wave) {
+				setWaveState((prev) => ({ ...prev, isLoading: false }));
+				return;
+			}
+			const waveTracks = wave.tracks ?? [];
+			setWaveState({
+				activeMode: wave.mode,
+				tracks: waveTracks,
+				modelInfo: wave.modelInfo ?? null,
+				isLoading: false,
+			});
+			if (!waveTracks.length) {
+				showToast('В каталоге пока недостаточно треков для Волны', 'info');
+				return;
+			}
+			setQueue(waveTracks);
+			setQueueIndex(0);
+			setCurrentTrack(waveTracks[0]);
+			setProgress(0);
+			setIsPlaying(true);
+			showToast(`Волна «${wave.modelInfo?.modeLabel ?? 'BeatQuest'}» запущена`);
+		} catch (error) {
+			setWaveState((prev) => ({ ...prev, isLoading: false }));
+			showToast(getErrorMessage(error, 'Не удалось запустить Волну'), 'info');
+		}
+	}, [executeAuthed, profile, showToast]);
+
 	const playPrev = useCallback(() => {
 		if (!queue.length) return;
 		const audio = audioRef.current;
@@ -931,6 +1033,7 @@ export default function App() {
 						activeView={currentNav.view}
 						navData={currentNav.data}
 						onSearch={handleSearch}
+						searchQuery={searchQuery}
 						canGoBack={canGoBack}
 						onGoBack={goBack}
 						onOpenProfile={openProfile}
@@ -947,6 +1050,14 @@ export default function App() {
 								featuredAlbums={homeData.featuredAlbums}
 								genres={homeData.genres.length ? homeData.genres : genres}
 								recentlyPlayed={recentItems}
+							/>
+						)}
+
+						{currentNav.view === 'wave' && (
+							<WaveView
+								{...sharedProps}
+								waveState={waveState}
+								onStartWave={startWave}
 							/>
 						)}
 
@@ -984,6 +1095,11 @@ export default function App() {
 								allTracks={allTracks}
 								allArtists={artists}
 								recentActivity={profileActivity}
+								artistApplication={artistApplication}
+								artistProfile={artistProfile}
+								onSubmitArtistApplication={submitArtistApplication}
+								onUploadArtistTrack={uploadArtistTrack}
+								onUploadArtistAlbum={uploadArtistAlbum}
 							/>
 						)}
 

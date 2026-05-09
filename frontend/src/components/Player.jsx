@@ -49,7 +49,12 @@ export default function Player({
 							<span className="player-track-title">{track.title}</span>
 							<span className="player-track-artist">{track.artist}</span>
 						</div>
-						<button className={`icon-btn ${isLiked ? 'liked' : ''}`} onClick={onToggleLike} title={isLiked ? 'Убрать' : 'В избранное'}>
+						<button
+							className={`icon-btn ${isLiked ? 'liked' : ''}`}
+							onClick={onToggleLike}
+							title={isLiked ? 'Убрать' : 'В избранное'}
+							aria-label={isLiked ? 'Убрать из избранного' : 'Добавить в избранное'}
+						>
 							<HeartIcon filled={isLiked} size={18} />
 						</button>
 					</>
@@ -61,22 +66,22 @@ export default function Player({
 			{/* ── Контролы + прогресс ── */}
 			<div className="player-center">
 				<div className="player-controls">
-					<button className={`icon-btn control-btn ${isShuffle ? 'active' : ''}`} onClick={onToggleShuffle} title="Перемешать">
+					<button className={`icon-btn control-btn ${isShuffle ? 'active' : ''}`} onClick={onToggleShuffle} title="Перемешать" aria-label="Перемешать">
 						<ShuffleIcon size={18} />
 					</button>
-					<button className="icon-btn control-btn" onClick={onPrev} title="Предыдущий">
+					<button className="icon-btn control-btn" onClick={onPrev} title="Предыдущий" aria-label="Предыдущий трек">
 						<SkipPrevIcon size={22} />
 					</button>
-					<button className="play-pause-btn" onClick={onTogglePlay} disabled={!track}>
+					<button className="play-pause-btn" onClick={onTogglePlay} disabled={!track} aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}>
 						{isPlaying
 							? <PauseIcon size={24} style={{ color: 'var(--bg-base)' }} />
 							: <PlayIcon size={24} style={{ color: 'var(--bg-base)', marginLeft: 2 }} />
 						}
 					</button>
-					<button className="icon-btn control-btn" onClick={onNext} title="Следующий">
+					<button className="icon-btn control-btn" onClick={onNext} title="Следующий" aria-label="Следующий трек">
 						<SkipNextIcon size={22} />
 					</button>
-					<button className={`icon-btn control-btn ${repeatMode !== 'off' ? 'active' : ''}`} onClick={onToggleRepeat} title="Повтор">
+					<button className={`icon-btn control-btn ${repeatMode !== 'off' ? 'active' : ''}`} onClick={onToggleRepeat} title="Повтор" aria-label="Режим повтора">
 						{repeatMode === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} />}
 					</button>
 				</div>
@@ -103,11 +108,12 @@ export default function Player({
 					className={`icon-btn ${queueOpen ? 'active' : ''}`}
 					onClick={onToggleQueue}
 					title="Очередь воспроизведения"
+					aria-label="Очередь воспроизведения"
 				>
 					<QueueIcon size={18} />
 				</button>
 
-				<button className="icon-btn" onClick={toggleMute} title={isMuted ? 'Включить звук' : 'Выключить звук'}>
+				<button className="icon-btn" onClick={toggleMute} title={isMuted ? 'Включить звук' : 'Выключить звук'} aria-label={isMuted ? 'Включить звук' : 'Выключить звук'}>
 					{isMuted || volume === 0 ? <VolumeMuteIcon size={18} /> : <VolumeIcon size={18} />}
 				</button>
 				<input

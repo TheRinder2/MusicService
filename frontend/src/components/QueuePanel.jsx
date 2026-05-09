@@ -14,7 +14,7 @@ export default function QueuePanel({ open, queue, currentTrack, onClose, onPlay 
 						<NoteIcon size={18} style={{ color: 'var(--accent)' }} />
 						Очередь
 					</h3>
-					<button className="icon-btn" onClick={onClose} title="Закрыть">
+					<button className="icon-btn" onClick={onClose} title="Закрыть" aria-label="Закрыть очередь">
 						<CloseIcon size={20} />
 					</button>
 				</div>
@@ -63,6 +63,7 @@ export default function QueuePanel({ open, queue, currentTrack, onClose, onPlay 
 									className="icon-btn queue-play-btn"
 									onClick={() => onPlay(track)}
 									title="Воспроизвести"
+									aria-label={`Воспроизвести ${track.title}`}
 								>
 									<PlayIcon size={14} />
 								</button>

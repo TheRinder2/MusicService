@@ -2,6 +2,7 @@ import { useState } from 'react';
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
 import { SearchIcon } from '../Icons';
+import { formatCountRu } from '../../utils/plural';
 
 function ResultCard({ item, onPlay, onNavigate, currentTrack, isPlaying }) {
 	const isTrack = item._type === 'track';
@@ -129,7 +130,7 @@ export default function SearchView({
 								>
 										<AlbumArt gradientIndex={a.gradient} size="xl" rounded imageUrl={a.coverUrl} />
 									<span className="album-card-title">{a.name}</span>
-									<span className="album-card-artist">{a.followers} слушателей</span>
+									<span className="album-card-artist">{formatCountRu(a.followers, 'слушатель', 'слушателя', 'слушателей')}</span>
 								</div>
 							))}
 						</div>

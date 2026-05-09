@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import AlbumArt from '../AlbumArt';
 import { CloseIcon, PlusIcon, CheckIcon, SearchIcon } from '../Icons';
+import { formatCountRu } from '../../utils/plural';
 
 export default function AddTracksPanel({ playlist, onClose, onAdd, allTracks = [] }) {
 	const [search, setSearch] = useState('');
@@ -44,7 +45,7 @@ export default function AddTracksPanel({ playlist, onClose, onAdd, allTracks = [
 						<h3 className="queue-title">Добавить треки</h3>
 						<p className="add-tracks-subtitle">в «{playlist.name}»</p>
 					</div>
-					<button className="icon-btn" onClick={onClose} title="Закрыть">
+					<button className="icon-btn" onClick={onClose} title="Закрыть" aria-label="Закрыть добавление треков">
 						<CloseIcon size={20} />
 					</button>
 				</div>
@@ -61,13 +62,13 @@ export default function AddTracksPanel({ playlist, onClose, onAdd, allTracks = [
 						autoFocus
 					/>
 					{search && (
-						<button className="search-clear" onClick={() => setSearch('')}>×</button>
+						<button className="search-clear" onClick={() => setSearch('')} aria-label="Очистить поиск">×</button>
 					)}
 				</div>
 
 				{/* Счётчик */}
 				<div className="add-tracks-count">
-					{filtered.length} треков · {justAdded.size} добавлено
+					{formatCountRu(filtered.length, 'трек', 'трека', 'треков')} · {formatCountRu(justAdded.size, 'добавлен', 'добавлено', 'добавлено')}
 				</div>
 
 				{/* Список треков */}
@@ -97,6 +98,7 @@ export default function AddTracksPanel({ playlist, onClose, onAdd, allTracks = [
 										onClick={() => handleAdd(track)}
 										disabled={inList}
 										title={inList ? 'Уже в плейлисте' : 'Добавить'}
+										aria-label={inList ? `${track.title} уже в плейлисте` : `Добавить ${track.title}`}
 									>
 										{inList
 											? <CheckIcon size={15} />

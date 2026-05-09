@@ -26,7 +26,8 @@ async function readResponsePayload(response) {
 async function request(path, options = {}) {
 	const { headers: optionHeaders = {}, body, credentials = "include", ...restOptions } = options;
 	const headers = { ...optionHeaders };
-	if (body !== undefined && !headers["Content-Type"] && !headers["content-type"]) {
+	const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+	if (body !== undefined && !isFormData && !headers["Content-Type"] && !headers["content-type"]) {
 		headers["Content-Type"] = "application/json";
 	}
 
@@ -67,6 +68,17 @@ export function getCsrfHeaders() {
 }
 
 
+export function hasCsrfToken() {
+	return Boolean(getCookieValue("beatquest_csrf_token"));
+}
+
+
+export function clearCsrfToken() {
+	document.cookie = "beatquest_csrf_token=; Max-Age=0; path=/; SameSite=Lax";
+	document.cookie = "beatquest_csrf_token=; Max-Age=0; path=/api/users; SameSite=Lax";
+}
+
+
 export const api = {
 	request,
 	login: (payload) =>
@@ -104,6 +116,26 @@ export const api = {
 		}),
 	devLogin: () => request("/users/auth/dev-login", { method: "POST" }),
 	me: (token) => request("/users/me", { headers: getAuthHeaders(token) }),
+	artistApplication: (token) => request("/music/me/artist-application", { headers: getAuthHeaders(token) }),
+	createArtistApplication: (token, payload) =>
+		request("/music/me/artist-application", {
+			method: "POST",
+			headers: getAuthHeaders(token),
+			body: JSON.stringify(payload),
+		}),
+	artistProfile: (token) => request("/music/me/artist-profile", { headers: getAuthHeaders(token) }),
+	uploadArtistTrack: (token, formData) =>
+		request("/music/me/artist/upload-track", {
+			method: "POST",
+			headers: getAuthHeaders(token),
+			body: formData,
+		}),
+	uploadArtistAlbum: (token, formData) =>
+		request("/music/me/artist/upload-album", {
+			method: "POST",
+			headers: getAuthHeaders(token),
+			body: formData,
+		}),
 	likes: (token) => request("/users/me/likes", { headers: getAuthHeaders(token) }),
 	addLike: (token, trackId) => request(`/users/me/likes/${trackId}`, { method: "POST", headers: getAuthHeaders(token) }),
 	removeLike: (token, trackId) => request(`/users/me/likes/${trackId}`, { method: "DELETE", headers: getAuthHeaders(token) }),
@@ -141,10 +173,14 @@ export const api = {
 			headers: getAuthHeaders(token),
 		}),
 	musicHome: () => request("/music/home"),
-	tracks: (params = "") => request(`/music/tracks${params ? `?${params}` : ""}`),
+	tracks: (params = "", options = {}) => request(`/music/tracks${params ? `?${params}` : ""}`, options),
 	albums: (params = "") => request(`/music/albums${params ? `?${params}` : ""}`),
 	artists: (params = "") => request(`/music/artists${params ? `?${params}` : ""}`),
 	genres: () => request("/music/genres"),
-	search: (query) => request(`/music/search?q=${encodeURIComponent(query)}`),
+	search: (query, options = {}) => request(`/music/search?q=${encodeURIComponent(query)}`, options),
 	recommendations: (userId) => request(`/recommendations/${userId}`),
+	wave: (token, userId, mode, limit = 30) =>
+		request(`/recommendations/${userId}/wave?mode=${encodeURIComponent(mode)}&limit=${encodeURIComponent(limit)}`, {
+			headers: getAuthHeaders(token),
+		}),
 };

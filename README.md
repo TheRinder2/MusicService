@@ -17,6 +17,7 @@ BeatQuest — музыкальный дипломный проект в форм
 - ставить лайки, вести историю прослушивания и подписываться на артистов
 - создавать и редактировать свои плейлисты
 - получать рекомендации на основе лайков, истории, подписок и популярности
+- запускать персональную “Волну” в режимах спокойной, бодрой, фокусной, исследовательской и знакомой очереди
 
 ### Админ-панель
 
@@ -37,7 +38,7 @@ BeatQuest — музыкальный дипломный проект в форм
 - `api-gateway` — `Nginx`, единая точка входа по путям `/api/*`, `/media/*`, `/admin/*`
 - `music-service` — каталог музыки и административное управление контентом
 - `user-service` — пользователи, лайки, история, подписки, плейлисты, взаимодействия
-- `recommendation-service` — объяснимые рекомендации по пользовательским сигналам
+- `recommendation-service` — гибридные ML-рекомендации по каталогу и пользовательским сигналам
 - `db` — `PostgreSQL` c двумя базами: `beatquest_music` и `beatquest_users`
 - `minio` — S3-compatible storage для аудио и изображений
 - `minio-init` — инициализация bucket и публичного доступа к медиа
@@ -183,6 +184,19 @@ python scripts/seed_data.py
 - `scripts/seed_data.ps1`
 - `scripts/seed_data.bat`
 
+### Массовый импорт локальной музыки
+
+```bash
+python scripts/import_music_library.py
+```
+
+Windows-обёртки:
+
+- `scripts/import_music_library.ps1`
+- `scripts/import_music_library.bat`
+
+По умолчанию скрипт читает альбомы из `test_data/import`.
+
 ## API по сервисам
 
 ### Music Service
@@ -214,6 +228,7 @@ python scripts/seed_data.py
 - `PATCH /admin/genres/{genre_id}`
 - `DELETE /admin/genres/{genre_id}`
 - `POST /admin/upload-track`
+- `POST /admin/upload-album`
 
 ### User Service
 
@@ -250,10 +265,11 @@ python scripts/seed_data.py
 
 - `GET /health`
 - `GET /recommendations/{user_id}`
+- `GET /recommendations/{user_id}/wave?mode=calm|energetic|focus|discovery|familiar&limit=30`
 
 ## Как работает админская загрузка музыки
 
-### Endpoint
+### Endpoint для одного трека
 
 ```http
 POST /api/music/admin/upload-track
@@ -298,6 +314,84 @@ curl.exe -X POST "http://localhost/api/music/admin/upload-track" `
   -F "cover_file=@C:\path\to\cover.jpg"
 ```
 
+### Endpoint для альбома целиком
+
+```http
+POST /api/music/admin/upload-album
+Content-Type: multipart/form-data
+X-Admin-Token: beatquest-admin
+```
+
+### Поддерживаемые поля формы
+
+- `artist_name`
+- `album_title`
+- `genre_name`
+- `year`
+- `gradient`
+- `manifest` — JSON с массивом треков
+- `album_cover_file` — обязательная обложка альбома
+- `audio_files` — несколько аудиофайлов
+- `track_cover_files` — несколько картинок для треков
+
+### Формат `manifest`
+
+```json
+{
+  "tracks": [
+    { "clientFileName": "01 - Intro.flac", "title": "Intro", "trackNumber": 1 },
+    { "clientFileName": "02 - Night Drive.m4a", "title": "Night Drive", "trackNumber": 2 }
+  ]
+}
+```
+
+### Как сопоставляются обложки
+
+- `album_cover_file` задаёт общую обложку релиза
+- `track_cover_files` сопоставляются с аудио по одинаковому имени файла без расширения
+- если личной обложки у трека нет, frontend использует fallback на `album_cover_file`
+
+### Пример структуры папки для `import_music_library.py`
+
+```text
+test_data/import/
+  some-album/
+    album.json
+    album-cover.png
+    01 - Track One.mp3
+    01 - Track One.webp
+    02 - Track Two.flac
+    02 - Track Two.jpg
+```
+
+`album.json`:
+
+```json
+{
+  "artistName": "Artist Name",
+  "albumTitle": "Album Title",
+  "genreName": "Electronic",
+  "year": 2026,
+  "gradient": 4
+}
+```
+
+### Пример raw API-запроса для Windows
+
+```powershell
+curl.exe -X POST "http://localhost/api/music/admin/upload-album" `
+  -H "X-Admin-Token: beatquest-admin" `
+  -F "artist_name=My Artist" `
+  -F "album_title=Night Sessions" `
+  -F "genre_name=Electronic" `
+  -F "year=2026" `
+  -F "gradient=4" `
+  -F "manifest={\"tracks\":[{\"clientFileName\":\"01 - Intro.flac\",\"title\":\"Intro\",\"trackNumber\":1}]}" `
+  -F "album_cover_file=@C:\path\to\album-cover.png" `
+  -F "audio_files=@C:\path\to\01 - Intro.flac" `
+  -F "track_cover_files=@C:\path\to\01 - Intro.jpg"
+```
+
 ## Как данные используются на фронтенде
 
 ### Home
@@ -326,17 +420,17 @@ curl.exe -X POST "http://localhost/api/music/admin/upload-track" `
 - медиа отдаются через gateway по `/media/...`
 - история прослушивания отправляется через `POST /api/users/me/history`
 
-## Рекомендации
+## Рекомендации и Волна
 
-`recommendation-service` использует простую объяснимую эвристику:
+`recommendation-service` использует гибридный `scikit-learn` подход:
 
-- повышает вес жанров из лайков и истории
-- учитывает любимых и подписанных артистов
-- усиливает связь с альбомами из лайков
-- добавляет популярность треков как дополнительный сигнал
-- исключает уже прослушанные и лайкнутые треки
+- строит item feature matrix по жанру, артисту, альбому, длительности, популярности и gradient
+- собирает user profile vector из лайков, истории, подписок на артистов и плейлистов
+- считает близость через cosine nearest neighbors
+- делает diversity reranking, чтобы очередь не забивалась одним артистом
+- для Волны применяет режимы `calm`, `energetic`, `focus`, `discovery`, `familiar`
 
-Это специально сделано как дипломный MVP: логику легко показать, объяснить и доработать.
+Runtime-рекомендации используют только внутренний каталог BeatQuest, чтобы все рекомендованные треки реально проигрывались через `/media`. Внешние датасеты используются для методологии и offline-экспериментов; подробнее см. `docs/recommendation-datasets.md`.
 
 ## Что важно в текущей админке
 
@@ -385,7 +479,7 @@ python -m pytest services/user_service/tests -q
 
 ## Архитектурные компромиссы
 
-- рекомендации сделаны эвристическими, а не ML-based
+- рекомендации сделаны lightweight ML-based без тяжелого deep learning runtime
 - gateway реализован на `Nginx` без отдельного API orchestration слоя
 - админ-панель вынесена в отдельный frontend, но не в отдельный backend-сервис
 - демонстрационные данные автоматически поднимаются сервисами при пустой базе
