@@ -12,6 +12,15 @@ ARCHIVE_METADATA_URL = "https://archive.org/metadata/{identifier}"
 ARCHIVE_DOWNLOAD_URL = "https://archive.org/download/{identifier}/{file_name}"
 DEFAULT_OUTPUT_ROOT = Path("test_data/import/archive_demo")
 DEFAULT_MAX_AUDIO_SIZE_BYTES = 5 * 1024 * 1024
+MIXED_PRESET_GENRES = [
+    ("Ambient", "ambient"),
+    ("Electronic", "electronica OR techno OR idm"),
+    ("Jazz", "jazz"),
+    ("Rock", "rock"),
+    ("Hip-Hop", "\"hip hop\" OR beats"),
+    ("Instrumental", "instrumental"),
+    ("Pop", "pop"),
+]
 
 
 def slugify(value: str) -> str:
@@ -53,9 +62,12 @@ def archive_file_url(identifier: str, file_name: str) -> str:
     return ARCHIVE_DOWNLOAD_URL.format(identifier=quote(identifier), file_name=quote(file_name))
 
 
-def search_items(client: httpx.Client, rows: int, page: int) -> list[dict]:
+def search_items(client: httpx.Client, rows: int, page: int, subject_query: str | None = None) -> list[dict]:
+    query = "collection:netlabels AND mediatype:audio AND licenseurl:*creativecommons.org*"
+    if subject_query:
+        query = f"{query} AND subject:({subject_query})"
     params = {
-        "q": "collection:netlabels AND mediatype:audio AND licenseurl:*creativecommons.org*",
+        "q": query,
         "fl[]": ["identifier", "title", "creator", "licenseurl"],
         "rows": rows,
         "page": page,
@@ -105,6 +117,7 @@ def prepare_album(
     album_index: int,
     max_tracks: int,
     max_audio_size_bytes: int,
+    genre_name: str | None = None,
 ) -> dict | None:
     identifier = item["identifier"]
     metadata_response = client.get(ARCHIVE_METADATA_URL.format(identifier=quote(identifier)))
@@ -150,7 +163,7 @@ def prepare_album(
     album_json = {
         "artistName": artist_name,
         "albumTitle": album_title,
-        "genreName": guess_genre(meta.get("subject")),
+        "genreName": genre_name or guess_genre(meta.get("subject")),
         "year": int(str(meta.get("publicdate") or "2026")[:4]) if str(meta.get("publicdate") or "")[:4].isdigit() else 2026,
         "gradient": gradient_for_index(album_index),
         "tracks": tracks,
@@ -163,7 +176,51 @@ def prepare_album(
         "licenseUrl": meta.get("licenseurl") or item.get("licenseurl"),
         "sourceUrl": f"https://archive.org/details/{identifier}",
         "trackCount": len(tracks),
+        "genreName": album_json["genreName"],
     }
+
+
+def fetch_items_for_genre(
+    client: httpx.Client,
+    output_root: Path,
+    *,
+    genre_name: str,
+    subject_query: str,
+    album_target: int,
+    tracks_per_album: int,
+    max_audio_size_bytes: int,
+    page: int,
+    used_identifiers: set[str],
+    start_index: int,
+) -> list[dict]:
+    prepared = []
+    for item in search_items(client, rows=max(16, album_target * 8), page=page, subject_query=subject_query):
+        identifier = item.get("identifier")
+        if not identifier or identifier in used_identifiers:
+            continue
+        if len(prepared) >= album_target:
+            break
+        try:
+            album_license = prepare_album(
+                client,
+                item,
+                output_root,
+                start_index + len(prepared),
+                tracks_per_album,
+                max_audio_size_bytes,
+                genre_name=genre_name,
+            )
+        except Exception as exc:
+            print(f"Skipped {identifier}: {exc}")
+            continue
+        if album_license is not None:
+            used_identifiers.add(identifier)
+            prepared.append(album_license)
+            print(
+                f"Prepared [{genre_name}] {album_license['artist']} - "
+                f"{album_license['title']} ({album_license['trackCount']} tracks)"
+            )
+    return prepared
 
 
 def main() -> int:
@@ -173,31 +230,54 @@ def main() -> int:
     parser.add_argument("--tracks-per-album", type=int, default=4)
     parser.add_argument("--max-audio-mb", type=int, default=5)
     parser.add_argument("--page", type=int, default=1)
+    parser.add_argument("--preset", choices=["mixed"], default=None)
+    parser.add_argument("--albums-per-genre", type=int, default=1)
     args = parser.parse_args()
 
     output_root = Path(args.output_root)
     output_root.mkdir(parents=True, exist_ok=True)
     licenses = []
+    used_identifiers = set()
 
     with httpx.Client(timeout=120.0) as client:
-        for item in search_items(client, rows=max(20, args.albums * 8), page=args.page):
-            if len(licenses) >= args.albums:
-                break
-            try:
-                album_license = prepare_album(
-                    client,
-                    item,
-                    output_root,
-                    len(licenses),
-                    args.tracks_per_album,
-                    args.max_audio_mb * 1024 * 1024,
+        if args.preset == "mixed":
+            for genre_name, subject_query in MIXED_PRESET_GENRES:
+                licenses.extend(
+                    fetch_items_for_genre(
+                        client,
+                        output_root,
+                        genre_name=genre_name,
+                        subject_query=subject_query,
+                        album_target=args.albums_per_genre,
+                        tracks_per_album=args.tracks_per_album,
+                        max_audio_size_bytes=args.max_audio_mb * 1024 * 1024,
+                        page=args.page,
+                        used_identifiers=used_identifiers,
+                        start_index=len(licenses),
+                    )
                 )
-            except Exception as exc:
-                print(f"Skipped {item.get('identifier')}: {exc}")
-                continue
-            if album_license is not None:
-                licenses.append(album_license)
-                print(f"Prepared {album_license['artist']} - {album_license['title']} ({album_license['trackCount']} tracks)")
+        else:
+            for item in search_items(client, rows=max(20, args.albums * 8), page=args.page):
+                if len(licenses) >= args.albums:
+                    break
+                try:
+                    album_license = prepare_album(
+                        client,
+                        item,
+                        output_root,
+                        len(licenses),
+                        args.tracks_per_album,
+                        args.max_audio_mb * 1024 * 1024,
+                    )
+                except Exception as exc:
+                    print(f"Skipped {item.get('identifier')}: {exc}")
+                    continue
+                if album_license is not None:
+                    licenses.append(album_license)
+                    print(
+                        f"Prepared {album_license['artist']} - "
+                        f"{album_license['title']} ({album_license['trackCount']} tracks)"
+                    )
 
     (output_root / "licenses.json").write_text(json.dumps(licenses, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Done. Albums: {len(licenses)}. Output: {output_root}")

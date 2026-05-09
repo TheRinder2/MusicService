@@ -99,3 +99,13 @@ python scripts/import_music_library.py
 ```
 
 The script writes `licenses.json` next to the downloaded albums. Keep that file with the local demo media so every imported track can be traced back to its Internet Archive source and license URL.
+
+For a more convincing mixed demo catalog, use the genre preset. It fetches separate batches for Ambient, Electronic, Jazz, Rock, Hip-Hop, Instrumental, and Pop, then writes those genres into generated `album.json` files:
+
+```bash
+python scripts/fetch_archive_demo_catalog.py --preset mixed --output-root test_data/import/archive_demo_mixed --albums-per-genre 1 --tracks-per-album 2 --max-audio-mb 4
+$env:IMPORT_ROOT="test_data/import/archive_demo_mixed"
+python scripts/import_music_library.py
+```
+
+Increase `--albums-per-genre` to `2` or `3` for a larger diploma demo. Keep `--max-audio-mb` small enough that one album upload stays below the gateway upload limit.
