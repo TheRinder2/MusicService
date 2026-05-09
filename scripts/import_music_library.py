@@ -34,7 +34,23 @@ def is_image_file(path: Path) -> bool:
     return detect_mime_type(path).startswith("image/")
 
 
-def parse_track_metadata(path: Path, index: int) -> dict:
+def find_configured_track(config: dict, path: Path) -> dict | None:
+    for item in config.get("tracks", []):
+        configured_name = str(item.get("fileName") or item.get("clientFileName") or "").strip()
+        if configured_name and configured_name.casefold() == path.name.casefold():
+            return item
+    return None
+
+
+def parse_track_metadata(path: Path, index: int, config: dict | None = None) -> dict:
+    configured_track = find_configured_track(config or {}, path)
+    if configured_track is not None:
+        return {
+            "clientFileName": path.name,
+            "title": str(configured_track.get("title") or strip_file_extension(path.name)).strip(),
+            "trackNumber": int(configured_track.get("trackNumber") or index + 1),
+        }
+
     base_name = strip_file_extension(path.name).strip()
     title = base_name
     track_number = index + 1
@@ -102,7 +118,7 @@ def build_request_payload(album_dir: Path) -> tuple[dict, list[tuple[str, tuple]
     album_cover_path = find_album_cover(album_dir)
     audio_files = collect_audio_files(album_dir)
     track_cover_map = collect_track_cover_map(album_dir, album_cover_path)
-    manifest_tracks = [parse_track_metadata(path, index) for index, path in enumerate(audio_files)]
+    manifest_tracks = [parse_track_metadata(path, index, config) for index, path in enumerate(audio_files)]
 
     data = {
         "artist_name": str(config["artistName"]).strip(),

@@ -1,6 +1,14 @@
 import AlbumArt from '../AlbumArt';
 import TrackRow from '../TrackRow';
-import { PlayIcon, PauseIcon, ChevronRightIcon } from '../Icons';
+import { PlayIcon, ChevronRightIcon, SparkleIcon } from '../Icons';
+
+const WAVE_MODES = [
+	{ id: 'calm', label: 'Спокойная', copy: 'Мягкий поток без резких переходов' },
+	{ id: 'energetic', label: 'Бодрая', copy: 'Больше движения и популярных треков' },
+	{ id: 'focus', label: 'Фокус', copy: 'Ровная очередь для работы и учебы' },
+	{ id: 'discovery', label: 'Открытия', copy: 'Новые артисты рядом с вашим вкусом' },
+	{ id: 'familiar', label: 'Знакомое рядом', copy: 'Ближе к лайкам и подпискам' },
+];
 
 function getGreeting() {
 	const h = new Date().getHours();
@@ -87,6 +95,59 @@ function AlbumCard({ album, onPlay, onNavigate }) {
 	);
 }
 
+function WavePanel({ isAuthenticated, waveState, onStartWave }) {
+	const activeMode = waveState?.activeMode || '';
+	const isLoading = Boolean(waveState?.isLoading);
+	const modelInfo = waveState?.modelInfo;
+	const waveTracks = waveState?.tracks ?? [];
+	const subtitle = isAuthenticated
+		? (modelInfo?.modeDescription ?? 'Выберите настроение, и BeatQuest соберет персональную очередь.')
+		: 'Войдите, чтобы запустить персональную волну по лайкам, истории и подпискам.';
+
+	return (
+		<section className="home-section wave-section">
+			<div className="wave-panel">
+				<div className="wave-copy">
+					<span className="wave-kicker"><SparkleIcon size={16} /> Персональная Волна</span>
+					<h3 className="section-title">Слушать без выбора треков</h3>
+					<p>{subtitle}</p>
+					{modelInfo ? (
+						<span className="wave-model-chip">
+							{modelInfo.algorithm} · {modelInfo.signalCount} сигналов · {modelInfo.clusterCount} кластеров
+						</span>
+					) : null}
+				</div>
+				<div className="wave-mode-grid">
+					{WAVE_MODES.map((mode) => {
+						const isActive = activeMode === mode.id;
+						return (
+							<button
+								key={mode.id}
+								className={`wave-mode-btn ${isActive ? 'active' : ''}`}
+								type="button"
+								disabled={isLoading}
+								onClick={() => onStartWave?.(mode.id)}
+							>
+								<span>{mode.label}</span>
+								<small>{isActive && waveTracks.length ? `${waveTracks.length} треков в очереди` : mode.copy}</small>
+							</button>
+						);
+					})}
+				</div>
+				<button
+					className="wave-start-btn"
+					type="button"
+					disabled={isLoading}
+					onClick={() => onStartWave?.(activeMode || 'familiar')}
+				>
+					<PlayIcon size={18} style={{ color: 'var(--bg-base)' }} />
+					{isLoading ? 'Собираем волну...' : activeMode ? 'Перезапустить волну' : 'Запустить волну'}
+				</button>
+			</div>
+		</section>
+	);
+}
+
 export default function HomeView({
 	currentTrack,
 	isPlaying,
@@ -99,6 +160,8 @@ export default function HomeView({
 	featuredAlbums = [],
 	genres = [],
 	recentlyPlayed = [],
+	waveState,
+	onStartWave,
 }) {
 
 	return (
@@ -109,6 +172,12 @@ export default function HomeView({
 					{isAuthenticated ? 'Ваша персональная подборка готова' : 'Слушайте каталог свободно, а лайки и плейлисты откроются после входа'}
 				</p>
 			</section>
+
+			<WavePanel
+				isAuthenticated={isAuthenticated}
+				waveState={waveState}
+				onStartWave={onStartWave}
+			/>
 
 			{/* Быстрый доступ */}
 			<section className="home-section">

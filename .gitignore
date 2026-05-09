@@ -50,3 +50,9 @@ yarn-error.log*
 
 # Database
 postgres_data/
+
+# Local demo music imports. Keep examples/docs in git, not large audio files.
+test_data/import/*
+!test_data/import/README.md
+!test_data/import/_example/
+!test_data/import/_example/**

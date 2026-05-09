@@ -193,6 +193,7 @@ export default function App() {
 	const [artistProfile, setArtistProfile] = useState(null);
 	const [searchResults, setSearchResults] = useState({ tracks: [], albums: [], artists: [] });
 	const [recommendations, setRecommendations] = useState([]);
+	const [waveState, setWaveState] = useState({ activeMode: '', tracks: [], modelInfo: null, isLoading: false });
 	const [isBootstrapping, setIsBootstrapping] = useState(true);
 	const [bootstrapError, setBootstrapError] = useState('');
 
@@ -267,6 +268,7 @@ export default function App() {
 		setArtistApplication(null);
 		setArtistProfile(null);
 		setRecommendations([]);
+		setWaveState({ activeMode: '', tracks: [], modelInfo: null, isLoading: false });
 		setShowCreatePlaylist(false);
 		setEditingPlaylist(null);
 		setAddingTracksToPlaylist(null);
@@ -902,6 +904,40 @@ export default function App() {
 		setIsPlaying(true);
 	};
 
+	const startWave = useCallback(async (mode) => {
+		setWaveState((prev) => ({ ...prev, activeMode: mode, isLoading: true }));
+		try {
+			const wave = await executeAuthed(async (token) => {
+				const user = profile ?? await api.me(token);
+				return api.wave(token, user.id, mode, 30);
+			}, { message: 'Войдите, чтобы запустить персональную Волну' });
+			if (!wave) {
+				setWaveState((prev) => ({ ...prev, isLoading: false }));
+				return;
+			}
+			const waveTracks = wave.tracks ?? [];
+			setWaveState({
+				activeMode: wave.mode,
+				tracks: waveTracks,
+				modelInfo: wave.modelInfo ?? null,
+				isLoading: false,
+			});
+			if (!waveTracks.length) {
+				showToast('В каталоге пока недостаточно треков для Волны', 'info');
+				return;
+			}
+			setQueue(waveTracks);
+			setQueueIndex(0);
+			setCurrentTrack(waveTracks[0]);
+			setProgress(0);
+			setIsPlaying(true);
+			showToast(`Волна «${wave.modelInfo?.modeLabel ?? 'BeatQuest'}» запущена`);
+		} catch (error) {
+			setWaveState((prev) => ({ ...prev, isLoading: false }));
+			showToast(getErrorMessage(error, 'Не удалось запустить Волну'), 'info');
+		}
+	}, [executeAuthed, profile, showToast]);
+
 	const playPrev = useCallback(() => {
 		if (!queue.length) return;
 		const audio = audioRef.current;
@@ -1013,6 +1049,8 @@ export default function App() {
 								featuredAlbums={homeData.featuredAlbums}
 								genres={homeData.genres.length ? homeData.genres : genres}
 								recentlyPlayed={recentItems}
+								waveState={waveState}
+								onStartWave={startWave}
 							/>
 						)}
 
