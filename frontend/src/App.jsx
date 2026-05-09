@@ -5,6 +5,7 @@ import Player from './components/Player';
 import HomeView from './components/views/HomeView';
 import SearchView from './components/views/SearchView';
 import LibraryView from './components/views/LibraryView';
+import WaveView from './components/views/WaveView';
 import ProfileView from './components/views/ProfileView';
 import PlaylistDetailView from './components/views/PlaylistDetailView';
 import AlbumDetailView from './components/views/AlbumDetailView';
@@ -1049,6 +1050,12 @@ export default function App() {
 								featuredAlbums={homeData.featuredAlbums}
 								genres={homeData.genres.length ? homeData.genres : genres}
 								recentlyPlayed={recentItems}
+							/>
+						)}
+
+						{currentNav.view === 'wave' && (
+							<WaveView
+								{...sharedProps}
 								waveState={waveState}
 								onStartWave={startWave}
 							/>

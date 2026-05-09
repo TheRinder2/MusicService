@@ -1,9 +1,10 @@
-import { HomeIcon, SearchIcon, LibraryIcon, HeartIcon, PlusIcon, NoteIcon } from './Icons';
+import { HomeIcon, SearchIcon, LibraryIcon, HeartIcon, PlusIcon, NoteIcon, SparkleIcon } from './Icons';
 import AlbumArt from './AlbumArt';
 import { formatCountRu } from '../utils/plural';
 
 const navItems = [
 	{ id: 'home', label: 'Главная', Icon: HomeIcon },
+	{ id: 'wave', label: 'Волна', Icon: SparkleIcon },
 	{ id: 'search', label: 'Поиск', Icon: SearchIcon },
 	{ id: 'library', label: 'Медиатека', Icon: LibraryIcon },
 ];
