@@ -763,11 +763,12 @@ html.theme-switching .theme-snapshot-overlay * {
 
 .wave-disc {
 	position: absolute;
-	top: 20px;
-	right: 14px;
-	width: min(260px, 78%);
+	top: 50%;
+	right: 34px;
+	width: min(250px, 72%);
 	aspect-ratio: 1;
 	border-radius: 50%;
+	transform: translateY(-50%);
 	background:
 		radial-gradient(circle at center, var(--bg-base) 0 10%, transparent 11%),
 		conic-gradient(from 220deg, #ff6b47, #2cd3e1, #b2e659, #f4a340, #ff6b47);
@@ -800,9 +801,10 @@ html.theme-switching .theme-snapshot-overlay * {
 	position: absolute;
 	left: 0;
 	right: 24px;
-	bottom: 28px;
+	top: 50%;
 	display: grid;
 	gap: 10px;
+	transform: translateY(-50%);
 }
 
 .wave-visual-lines span {
@@ -1007,17 +1009,19 @@ html.theme-switching .theme-snapshot-overlay * {
 	background: var(--bg-elevated);
 	border: 1px solid var(--border);
 	border-radius: 10px;
+	overflow: hidden;
 }
 
 .wave-empty-stack {
 	position: relative;
 	width: 156px;
-	height: 82px;
+	height: 94px;
+	margin-bottom: 2px;
 }
 
 .wave-empty-stack > * {
 	position: absolute;
-	top: 8px;
+	top: 14px;
 	box-shadow: var(--shadow-card);
 }
 
@@ -1028,7 +1032,7 @@ html.theme-switching .theme-snapshot-overlay * {
 
 .wave-empty-stack > *:nth-child(2) {
 	left: 46px;
-	top: 0;
+	top: 4px;
 }
 
 .wave-empty-stack > *:nth-child(3) {
