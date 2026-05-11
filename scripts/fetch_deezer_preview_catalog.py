@@ -141,14 +141,26 @@ def fetch_search_tracks(client: httpx.Client, genre: dict, limit: int, start_ind
     return payload.get("data", [])
 
 
-def collect_tracks(client: httpx.Client, target_count: int) -> list[dict]:
+def track_identity(track: dict) -> tuple[str, str]:
+    return (str(track.get("artistName") or "").casefold(), str(track.get("title") or "").casefold())
+
+
+def collect_tracks(
+    client: httpx.Client,
+    target_count: int,
+    excluded_deezer_ids: set[int] | None = None,
+    excluded_artist_titles: set[tuple[str, str]] | None = None,
+) -> list[dict]:
     per_genre_target = max(1, (target_count + len(GENRE_BUCKETS) - 1) // len(GENRE_BUCKETS))
     collected: list[dict] = []
     genre_counts: dict[str, int] = {genre["name"]: 0 for genre in GENRE_BUCKETS}
-    seen_deezer_ids: set[int] = set()
-    seen_artist_titles: set[tuple[str, str]] = set()
+    seen_deezer_ids: set[int] = set(excluded_deezer_ids or set())
+    seen_artist_titles: set[tuple[str, str]] = set(excluded_artist_titles or set())
+    duplicate_skip_count = 0
+    duplicate_examples: list[str] = []
 
     def add_candidates(candidates: list[dict], genre: dict, genre_limit: int | None) -> int:
+        nonlocal duplicate_skip_count
         before = len(collected)
         for raw_track in candidates:
             if genre_limit is not None and genre_counts[genre["name"]] >= genre_limit:
@@ -156,8 +168,11 @@ def collect_tracks(client: httpx.Client, target_count: int) -> list[dict]:
             item = normalize_track(raw_track, genre)
             if item is None:
                 continue
-            key = (item["artistName"].casefold(), item["title"].casefold())
+            key = track_identity(item)
             if item["deezerTrackId"] in seen_deezer_ids or key in seen_artist_titles:
+                duplicate_skip_count += 1
+                if len(duplicate_examples) < 8:
+                    duplicate_examples.append(f"{item['artistName']} - {item['title']}")
                 continue
             seen_deezer_ids.add(item["deezerTrackId"])
             seen_artist_titles.add(key)
@@ -188,6 +203,11 @@ def collect_tracks(client: httpx.Client, target_count: int) -> list[dict]:
         if not made_progress:
             break
         search_offset += per_genre_target * 2
+
+    if duplicate_skip_count:
+        print(f"Warning: skipped {duplicate_skip_count} duplicate Deezer candidate(s).")
+        for example in duplicate_examples:
+            print(f"  duplicate candidate: {example}")
 
     return collected[:target_count]
 
@@ -220,8 +240,8 @@ def admin_headers() -> dict[str, str]:
     return {"X-Admin-Token": ADMIN_TOKEN}
 
 
-def fetch_existing_track_keys(client: httpx.Client) -> set[tuple[str, str]]:
-    existing: set[tuple[str, str]] = set()
+def fetch_existing_track_keys(client: httpx.Client) -> dict[tuple[str, str], int]:
+    existing: dict[tuple[str, str], int] = {}
     offset = 0
     limit = 100
     while True:
@@ -234,7 +254,7 @@ def fetch_existing_track_keys(client: httpx.Client) -> set[tuple[str, str]]:
         payload = response.json()
         items = payload.get("items", [])
         for item in items:
-            existing.add((str(item.get("artist") or "").casefold(), str(item.get("title") or "").casefold()))
+            existing[(str(item.get("artist") or "").casefold(), str(item.get("title") or "").casefold())] = int(item["id"])
         offset += len(items)
         if offset >= payload.get("total", 0) or not items:
             return existing
@@ -268,26 +288,41 @@ def import_track(client: httpx.Client, output_root: Path, track: dict, track_num
     if response.status_code == 409:
         print(f"Skipped duplicate in API: {track['artistName']} - {track['title']}")
         return False
-    response.raise_for_status()
+    if response.is_error:
+        try:
+            detail = response.json().get("detail", response.text)
+        except ValueError:
+            detail = response.text
+        print(
+            f"Warning: import failed for {track['artistName']} - {track['title']} "
+            f"({response.status_code}): {detail}"
+        )
+        return False
     track["beatquestTrackId"] = response.json()["id"]
     return True
 
 
-def import_catalog(output_root: Path, tracks: list[dict]) -> int:
+def import_catalog(output_root: Path, tracks: list[dict]) -> tuple[int, list[dict]]:
     imported_count = 0
+    catalog_tracks: list[dict] = []
     with httpx.Client(timeout=120.0) as client:
         existing_keys = fetch_existing_track_keys(client)
         for index, track in enumerate(tracks, start=1):
-            key = (track["artistName"].casefold(), track["title"].casefold())
+            key = track_identity(track)
             if key in existing_keys:
                 print(f"Already in catalog: {track['artistName']} - {track['title']}")
+                track["beatquestTrackId"] = existing_keys[key]
+                catalog_tracks.append(track)
                 continue
             if import_track(client, output_root, track, index):
                 imported_count += 1
-                existing_keys.add(key)
+                existing_keys[key] = int(track["beatquestTrackId"])
+                catalog_tracks.append(track)
                 print(f"Imported {imported_count}: {track['artistName']} - {track['title']}")
-    write_manifest(output_root, tracks)
-    return imported_count
+    skipped_count = len(tracks) - len(catalog_tracks)
+    if skipped_count:
+        print(f"Warning: {skipped_count} track(s) were not imported and will not be written to manifest.")
+    return imported_count, catalog_tracks
 
 
 def load_manifest(output_root: Path) -> list[dict] | None:
@@ -299,28 +334,84 @@ def load_manifest(output_root: Path) -> list[dict] | None:
     return tracks if isinstance(tracks, list) else None
 
 
+def manifest_exclusions(tracks: list[dict]) -> tuple[set[int], set[tuple[str, str]]]:
+    deezer_ids: set[int] = set()
+    artist_titles: set[tuple[str, str]] = set()
+    for track in tracks:
+        deezer_id = track.get("deezerTrackId")
+        if deezer_id:
+            deezer_ids.add(int(deezer_id))
+        artist_titles.add(track_identity(track))
+    return deezer_ids, artist_titles
+
+
+def merge_manifest_tracks(existing_tracks: list[dict], new_tracks: list[dict]) -> list[dict]:
+    merged: list[dict] = []
+    seen_deezer_ids: set[int] = set()
+    seen_artist_titles: set[tuple[str, str]] = set()
+    duplicate_count = 0
+    for track in [*existing_tracks, *new_tracks]:
+        deezer_id = int(track["deezerTrackId"]) if track.get("deezerTrackId") else None
+        key = track_identity(track)
+        if (deezer_id is not None and deezer_id in seen_deezer_ids) or key in seen_artist_titles:
+            duplicate_count += 1
+            continue
+        if deezer_id is not None:
+            seen_deezer_ids.add(deezer_id)
+        seen_artist_titles.add(key)
+        merged.append(track)
+    if duplicate_count:
+        print(f"Warning: removed {duplicate_count} duplicate track(s) while writing manifest.")
+    return merged
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch and optionally import 30-second Deezer preview tracks.")
     parser.add_argument("--limit", type=int, default=200)
     parser.add_argument("--output-root", default=str(DEFAULT_OUTPUT_ROOT))
     parser.add_argument("--import", dest="should_import", action="store_true", help="Import downloaded previews into BeatQuest.")
     parser.add_argument("--reuse-manifest", action="store_true", help="Reuse an existing manifest instead of querying Deezer again.")
+    parser.add_argument(
+        "--append-existing",
+        action="store_true",
+        help="Treat --limit as additional new tracks and append them to the current manifest without refetching existing tracks.",
+    )
     args = parser.parse_args()
 
     output_root = Path(args.output_root)
-    tracks = load_manifest(output_root) if args.reuse_manifest else None
+    existing_tracks = load_manifest(output_root) or []
+    tracks = existing_tracks if args.reuse_manifest else None
     with httpx.Client(timeout=120.0) as client:
         if tracks is None:
-            tracks = collect_tracks(client, args.limit)
+            excluded_deezer_ids: set[int] = set()
+            excluded_artist_titles: set[tuple[str, str]] = set()
+            if args.append_existing:
+                excluded_deezer_ids, excluded_artist_titles = manifest_exclusions(existing_tracks)
+                print(
+                    f"Append mode: keeping {len(existing_tracks)} existing manifest track(s), "
+                    f"collecting {args.limit} new track(s)."
+                )
+            tracks = collect_tracks(
+                client,
+                args.limit,
+                excluded_deezer_ids=excluded_deezer_ids,
+                excluded_artist_titles=excluded_artist_titles,
+            )
         if len(tracks) < args.limit:
             print(f"Warning: collected {len(tracks)} track(s), requested {args.limit}.")
         download_catalog(client, output_root, tracks)
-    write_manifest(output_root, tracks)
 
     if args.should_import:
-        imported_count = import_catalog(output_root, tracks)
-        print(f"Import finished. Imported: {imported_count}. Manifest: {output_root / 'manifest.json'}")
+        imported_count, catalog_tracks = import_catalog(output_root, tracks)
+        final_tracks = merge_manifest_tracks(existing_tracks, catalog_tracks) if args.append_existing else catalog_tracks
+        write_manifest(output_root, final_tracks)
+        print(
+            f"Import finished. Imported: {imported_count}. "
+            f"Manifest tracks: {len(final_tracks)}. Manifest: {output_root / 'manifest.json'}"
+        )
     else:
+        final_tracks = merge_manifest_tracks(existing_tracks, tracks) if args.append_existing else tracks
+        write_manifest(output_root, final_tracks)
         print(f"Fetch finished. Tracks: {len(tracks)}. Manifest: {output_root / 'manifest.json'}")
     return 0 if tracks else 1
 
