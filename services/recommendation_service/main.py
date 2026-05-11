@@ -45,6 +45,7 @@ async def get_wave_recommendations(
     user_id: int,
     mode: str = Query(default=engine.DEFAULT_WAVE_MODE, pattern="^(calm|energetic|focus|discovery|familiar)$"),
     limit: int = Query(default=30, ge=1, le=60),
+    seed: int | None = Query(default=None),
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ):
     try:
@@ -55,7 +56,7 @@ async def get_wave_recommendations(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Wave is available only for the current user")
         user_signals = await client.get_user_signals(user_id)
         tracks = await client.get_tracks()
-        wave = engine.generate_wave(user_signals, tracks, mode=mode, limit=limit)
+        wave = engine.generate_wave(user_signals, tracks, mode=mode, limit=limit, seed=seed)
         return WaveResponse(userId=user_id, **wave)
     except HTTPException:
         raise

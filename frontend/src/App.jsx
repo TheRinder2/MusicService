@@ -908,9 +908,10 @@ export default function App() {
 	const startWave = useCallback(async (mode) => {
 		setWaveState((prev) => ({ ...prev, activeMode: mode, isLoading: true }));
 		try {
+			const waveSeed = Date.now();
 			const wave = await executeAuthed(async (token) => {
 				const user = profile ?? await api.me(token);
-				return api.wave(token, user.id, mode, 30);
+				return api.wave(token, user.id, mode, 30, waveSeed);
 			}, { message: 'Войдите, чтобы запустить персональную Волну' });
 			if (!wave) {
 				setWaveState((prev) => ({ ...prev, isLoading: false }));
