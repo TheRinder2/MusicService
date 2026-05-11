@@ -206,3 +206,34 @@ def test_wave_seed_controls_reroll_without_breaking_mode_profile():
     assert first_ids != second_ids
     assert sum(1 for track in first["tracks"][:8] if track["genre"] in calm_low_energy) >= 6
     assert sum(1 for track in second["tracks"][:8] if track["genre"] in calm_low_energy) >= 6
+
+
+def test_audio_features_override_genre_fallback_for_wave_mood():
+    calm_track = {
+        **demo_preview_tracks()[0],
+        "id": 500,
+        "genre": "Metal",
+        "audioFeatures": {"calmScore": 0.95, "energeticScore": 0.08, "focusScore": 0.62},
+    }
+    energetic_mistagged_track = {
+        **demo_preview_tracks()[1],
+        "id": 501,
+        "genre": "Soul/Funk",
+        "audioFeatures": {"calmScore": 0.05, "energeticScore": 0.96, "focusScore": 0.12},
+    }
+    focus_track = {
+        **demo_preview_tracks()[2],
+        "id": 502,
+        "genre": "Dance",
+        "audioFeatures": {"calmScore": 0.42, "energeticScore": 0.30, "focusScore": 0.91},
+    }
+    tracks = demo_preview_tracks()[:20] + [calm_track, energetic_mistagged_track, focus_track]
+
+    calm = engine.generate_wave({}, tracks, mode="calm", limit=8, seed=10)["tracks"]
+    energetic = engine.generate_wave({}, tracks, mode="energetic", limit=8, seed=10)["tracks"]
+    focus = engine.generate_wave({}, tracks, mode="focus", limit=8, seed=10)["tracks"]
+
+    assert calm_track["id"] in [track["id"] for track in calm[:4]]
+    assert energetic_mistagged_track["id"] not in [track["id"] for track in calm]
+    assert energetic_mistagged_track["id"] in [track["id"] for track in energetic[:4]]
+    assert focus_track["id"] in [track["id"] for track in focus[:4]]

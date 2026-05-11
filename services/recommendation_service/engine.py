@@ -61,6 +61,7 @@ class RecommendationModel:
     max_plays: int
     max_duration: int
     cluster_labels: np.ndarray
+    audio_score_ranges: dict[str, tuple[float, float]]
 
 
 @dataclass(frozen=True)
@@ -213,10 +214,65 @@ def _ratio(value: float, maximum: float) -> float:
 
 
 def _energy_proxy(track: dict, max_plays: int, max_duration: int) -> float:
+    audio_features = _audio_features(track)
+    if audio_features is not None:
+        return _safe_float(audio_features.get("energeticScore"))
     genre_energy = GENRE_ENERGY.get(str(track.get("genre") or "").casefold(), 0.55)
     gradient_energy = _ratio(_safe_float(track.get("gradient")), 11.0)
     popularity = _ratio(log1p(_safe_float(track.get("playsCount"))), log1p(max_plays))
     return max(0.0, min(1.0, genre_energy * 0.45 + gradient_energy * 0.35 + popularity * 0.20))
+
+
+def _audio_features(track: dict) -> dict | None:
+    features = track.get("audioFeatures")
+    return features if isinstance(features, dict) else None
+
+
+def _audio_mode_score(mode: str, track: dict) -> float | None:
+    features = _audio_features(track)
+    if features is None:
+        return None
+    score_field = {
+        "calm": "calmScore",
+        "energetic": "energeticScore",
+        "focus": "focusScore",
+    }.get(mode)
+    if score_field is None:
+        return None
+    return _safe_float(features.get(score_field))
+
+
+def _audio_score_ranges(tracks: list[dict]) -> dict[str, tuple[float, float]]:
+    ranges: dict[str, tuple[float, float]] = {}
+    for field in ("calmScore", "energeticScore", "focusScore"):
+        values = [
+            _safe_float(features.get(field))
+            for track in tracks
+            if (features := _audio_features(track)) is not None and features.get(field) is not None
+        ]
+        if len(values) < 2:
+            ranges[field] = (0.0, 1.0)
+            continue
+        low, high = np.percentile(np.array(values, dtype=float), [10, 90])
+        if float(high - low) < 0.05:
+            low, high = min(values), max(values)
+        if float(high - low) < 0.05:
+            low, high = 0.0, 1.0
+        ranges[field] = (float(low), float(high))
+    return ranges
+
+
+def _normalized_audio_mode_score(mode: str, track: dict, model: RecommendationModel) -> tuple[float | None, float | None]:
+    raw_score = _audio_mode_score(mode, track)
+    if raw_score is None:
+        return None, None
+    score_field = {
+        "calm": "calmScore",
+        "energetic": "energeticScore",
+        "focus": "focusScore",
+    }[mode]
+    low, high = model.audio_score_ranges.get(score_field, (0.0, 1.0))
+    return raw_score, max(0.0, min(1.0, (raw_score - low) / (high - low)))
 
 
 def _genre_key(track: dict) -> str:
@@ -246,8 +302,21 @@ def _mode_score_parts(
     popularity = _ratio(log1p(_safe_float(track.get("playsCount"))), log1p(model.max_plays))
     is_excluded = _safe_int(track.get("id")) in excluded_ids
 
+    audio_score, normalized_audio_score = _normalized_audio_mode_score(mode, track, model)
     energy_fit = 1.0 - abs(energy - profile.target_energy)
-    mood_score = max(-1.0, min(1.35, energy_fit + _genre_affinity(profile, track)))
+    if normalized_audio_score is not None:
+        adjusted_audio_score = normalized_audio_score
+        features = _audio_features(track) or {}
+        if mode == "calm":
+            adjusted_audio_score -= max(0.0, _safe_float(features.get("energeticScore")) - 0.52) * 3.2
+            adjusted_audio_score -= max(0.0, 0.50 - _safe_float(features.get("calmScore"))) * 1.4
+        elif mode == "focus":
+            adjusted_audio_score -= max(0.0, _safe_float(features.get("energeticScore")) - 0.68) * 1.8
+            adjusted_audio_score -= max(0.0, _safe_float(features.get("calmScore")) - 0.78) * 0.8
+        adjusted_audio_score = max(0.0, min(1.0, adjusted_audio_score))
+        mood_score = max(-1.0, min(1.6, adjusted_audio_score * 1.6))
+    else:
+        mood_score = max(-1.0, min(1.35, energy_fit + _genre_affinity(profile, track)))
     personal_score = similarity
     novelty_score = 1.0 - similarity
     if is_excluded:
@@ -257,6 +326,8 @@ def _mode_score_parts(
 
     score_parts = {
         "moodScore": round(mood_score, 4),
+        "audioScore": round(audio_score, 4) if audio_score is not None else 0.0,
+        "normalizedAudioScore": round(normalized_audio_score, 4) if normalized_audio_score is not None else 0.0,
         "personalScore": round(personal_score, 4),
         "noveltyScore": round(novelty_score, 4),
         "popularityScore": round(popularity, 4),
@@ -271,6 +342,8 @@ def _mode_score_parts(
     reasons: list[str] = [profile.reason]
     if similarity > 0.55 and mode in {"familiar", "calm", "energetic", "focus"}:
         reasons.append("Учитывает ваши лайки и прослушивания")
+    if audio_score is not None and mode in {"calm", "energetic", "focus"}:
+        reasons.append("Подобрано по анализу звучания")
     if mode == "discovery":
         reasons.append("Уходит дальше от привычной истории")
     if popularity > 0.65:
@@ -287,6 +360,7 @@ def _feature_dict(track: dict, max_plays: int, max_duration: int) -> dict[str, f
     plays = _safe_float(track.get("playsCount"))
     gradient = _safe_float(track.get("gradient"))
     energy = _energy_proxy(track, max_plays, max_duration)
+    audio_features = _audio_features(track) or {}
 
     return {
         f"genre={genre}": 1.0,
@@ -297,6 +371,9 @@ def _feature_dict(track: dict, max_plays: int, max_duration: int) -> dict[str, f
         "gradient": _ratio(gradient, 11.0),
         "energy": energy,
         "calmness": 1.0 - energy,
+        "audio_calm": _safe_float(audio_features.get("calmScore")),
+        "audio_energetic": _safe_float(audio_features.get("energeticScore")),
+        "audio_focus": _safe_float(audio_features.get("focusScore")),
     }
 
 
@@ -356,6 +433,7 @@ def build_recommendation_model(user_signals: dict, tracks: list[dict]) -> Recomm
         max_plays=max_plays,
         max_duration=max_duration,
         cluster_labels=_fit_clusters(matrix),
+        audio_score_ranges=_audio_score_ranges(tracks),
     )
 
 
