@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "beatquest-dev-secret"
     jwt_algorithm: str = "HS256"
     user_service_url: str = "http://user-service:8002"
+    audio_analysis_service_url: str = "http://audio-analysis-service:8003"
 
     model_config = SettingsConfigDict(
         env_file=".env",

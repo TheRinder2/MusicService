@@ -33,6 +33,31 @@ class AlbumResponse(BaseModel):
     coverUrl: str | None = None
 
 
+class TrackAudioFeaturesResponse(BaseModel):
+    tempoBpm: float
+    rmsEnergy: float
+    loudnessProxy: float
+    spectralCentroid: float
+    spectralBandwidth: float
+    zeroCrossingRate: float
+    onsetStrength: float
+    rhythmDensity: float
+    dynamicRange: float
+    calmScore: float
+    energeticScore: float
+    focusScore: float
+    analyzerVersion: str
+    analyzedAt: datetime
+    error: str | None = None
+
+
+class AudioAnalysisOverviewResponse(BaseModel):
+    trackCount: int
+    analyzedCount: int
+    missingCount: int
+    failedCount: int
+
+
 class TrackResponse(BaseModel):
     id: int
     title: str
@@ -49,6 +74,7 @@ class TrackResponse(BaseModel):
     audioUrl: str
     coverUrl: str | None = None
     trackNumber: int
+    audioFeatures: TrackAudioFeaturesResponse | None = None
 
 
 class AdminTrackResponse(TrackResponse):
