@@ -126,3 +126,12 @@ class InternalUserSignalsResponse(BaseModel):
     historyTrackIds: list[int]
     followedArtistIds: list[int]
     playlistTrackIds: list[int]
+
+
+class InternalMusicSignalsResetResponse(BaseModel):
+    deletedLikes: int
+    deletedHistoryItems: int
+    deletedFollowedArtists: int
+    deletedPlaylists: int
+    deletedPlaylistTracks: int
+    deletedInteractions: int

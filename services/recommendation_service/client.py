@@ -12,7 +12,7 @@ async def get_user_signals(user_id: int) -> dict:
 
 async def get_tracks() -> list[dict]:
     async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(f"{settings.music_service_url}/tracks", params={"limit": 200})
+        response = await client.get(f"{settings.music_service_url}/tracks", params={"limit": 500})
         response.raise_for_status()
         return response.json()
 

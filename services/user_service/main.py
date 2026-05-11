@@ -29,6 +29,7 @@ from schemas import (
     InternalAccessTokenVerifyResponse,
     InteractionCreateRequest,
     InteractionResponse,
+    InternalMusicSignalsResetResponse,
     InternalUserSignalsResponse,
     LoginRequest,
     ChangePasswordRequest,
@@ -224,6 +225,24 @@ def require_debug_auth_enabled() -> None:
     # TODO: Keep AUTH_DEBUG_ENABLED disabled in production before release.
     if not settings.auth_debug_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Не найдено")
+
+
+def reset_music_signals(db: Session) -> InternalMusicSignalsResetResponse:
+    deleted_playlist_tracks = db.query(PlaylistTrack).delete(synchronize_session=False)
+    deleted_playlists = db.query(Playlist).delete(synchronize_session=False)
+    deleted_likes = db.query(LikedTrack).delete(synchronize_session=False)
+    deleted_history = db.query(HistoryItem).delete(synchronize_session=False)
+    deleted_follows = db.query(FollowedArtist).delete(synchronize_session=False)
+    deleted_interactions = db.query(Interaction).delete(synchronize_session=False)
+    db.commit()
+    return InternalMusicSignalsResetResponse(
+        deletedLikes=deleted_likes,
+        deletedHistoryItems=deleted_history,
+        deletedFollowedArtists=deleted_follows,
+        deletedPlaylists=deleted_playlists,
+        deletedPlaylistTracks=deleted_playlist_tracks,
+        deletedInteractions=deleted_interactions,
+    )
 
 
 @asynccontextmanager
@@ -648,6 +667,12 @@ def get_internal_user_signals(user_id: int, db: Session = Depends(get_db)):
         followedArtistIds=followed_artist_ids,
         playlistTrackIds=playlist_track_ids,
     )
+
+
+@app.post("/internal/demo/reset-music-signals", response_model=InternalMusicSignalsResetResponse)
+def reset_internal_demo_music_signals(db: Session = Depends(get_db)):
+    require_debug_auth_enabled()
+    return reset_music_signals(db)
 
 
 @app.post("/internal/auth/verify-access-token", response_model=InternalAccessTokenVerifyResponse)

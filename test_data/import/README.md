@@ -81,6 +81,27 @@ python scripts/clear_music_catalog.py --confirm
 
 Add `--delete-media` only when you also want to remove referenced MinIO objects.
 
+## Deezer 30-second Preview Catalog
+
+For a more convincing recommendation demo, use Deezer previews instead of full tracks. The files are downloaded locally, imported through the normal admin API, and ignored by git:
+
+```bash
+python scripts/reset_demo_music_catalog.py --confirm --delete-media --clear-user-signals
+python scripts/fetch_deezer_preview_catalog.py --limit 200 --import
+python scripts/seed_demo_recommendation_signals.py --profile electro
+```
+
+The Deezer script writes:
+
+```text
+test_data/import/deezer_preview_catalog/
+  manifest.json
+  audio/
+  covers/
+```
+
+`manifest.json` keeps source URLs and Deezer IDs for traceability. Use `--reuse-manifest` when you want to retry import without querying Deezer again.
+
 ## Quick Internet Archive Test Import
 
 For a small legal smoke dataset without API keys, prepare a few Netlabels releases from Internet Archive:

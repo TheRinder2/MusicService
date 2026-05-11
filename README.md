@@ -97,6 +97,7 @@ docker compose up -d --build
 - Swagger `music-service`: `http://localhost/api/docs/music`
 - Swagger `user-service`: `http://localhost/api/docs/users`
 - Swagger `recommendation-service`: `http://localhost/api/docs/recommendations`
+- MinIO S3 API для локальных скриптов: `http://localhost:9000`
 - MinIO Console: `http://localhost:9001`
 - Mailpit Inbox: `http://localhost:8025`
 
@@ -197,6 +198,25 @@ Windows-обёртки:
 
 По умолчанию скрипт читает альбомы из `test_data/import`.
 
+### Demo-каталог из Deezer preview
+
+Для демонстрации “Волны” и ML-рекомендаций удобнее использовать много коротких реальных preview вместо нескольких тестовых файлов. Скрипт ниже собирает около 200 30-секундных превью из Deezer public API, скачивает обложки и импортирует треки через обычный admin API:
+
+```bash
+python scripts/reset_demo_music_catalog.py --confirm --delete-media --clear-user-signals
+python scripts/fetch_deezer_preview_catalog.py --limit 200 --import
+python scripts/seed_demo_recommendation_signals.py --profile electro
+```
+
+Можно сменить профиль сигналов для проверки персонализации:
+
+```bash
+python scripts/reset_demo_music_catalog.py --confirm --clear-user-signals
+python scripts/seed_demo_recommendation_signals.py --profile rock
+```
+
+Скачанные preview и обложки пишутся в `test_data/import/deezer_preview_catalog`, эта папка ignored и не должна коммититься. Источник API: `https://developers.deezer.com/api`, список жанров: `https://api.deezer.com/genre`.
+
 ## API по сервисам
 
 ### Music Service
@@ -260,6 +280,7 @@ Windows-обёртки:
 - `GET /me/interactions`
 - `POST /me/interactions`
 - `GET /internal/users/{user_id}/signals`
+- `POST /internal/demo/reset-music-signals` — только при `AUTH_DEBUG_ENABLED=true`
 
 ### Recommendation Service
 

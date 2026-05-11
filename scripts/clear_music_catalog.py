@@ -80,13 +80,8 @@ def delete_minio_objects(keys: set[str]) -> None:
         s3.delete_object(Bucket=bucket, Key=key)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Clear BeatQuest demo music catalog through admin API.")
-    parser.add_argument("--confirm", action="store_true", help="Actually delete tracks and empty catalog entities.")
-    parser.add_argument("--delete-media", action="store_true", help="Also delete referenced MinIO objects.")
-    args = parser.parse_args()
-
-    if not args.confirm:
+def run_cleanup(confirm: bool, delete_media: bool) -> int:
+    if not confirm:
         print("Dry run only. Re-run with --confirm to delete catalog records.")
 
     with httpx.Client(timeout=60.0) as client:
@@ -94,18 +89,26 @@ def main() -> int:
         media_keys = {key for track in tracks for key in (media_key(track.get("audioUrl")), media_key(track.get("coverUrl"))) if key}
         print(f"Tracks found: {len(tracks)}")
         print(f"Referenced media objects found: {len(media_keys)}")
-        if not args.confirm:
+        if not confirm:
             return 0
 
         for track in tracks:
             request(client, "DELETE", f"/admin/tracks/{track['id']}")
         delete_empty_catalog_options(client)
 
-    if args.delete_media and media_keys:
+    if delete_media and media_keys:
         delete_minio_objects(media_keys)
 
     print("Catalog cleanup finished.")
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Clear BeatQuest demo music catalog through admin API.")
+    parser.add_argument("--confirm", action="store_true", help="Actually delete tracks and empty catalog entities.")
+    parser.add_argument("--delete-media", action="store_true", help="Also delete referenced MinIO objects.")
+    args = parser.parse_args()
+    return run_cleanup(confirm=args.confirm, delete_media=args.delete_media)
 
 
 if __name__ == "__main__":

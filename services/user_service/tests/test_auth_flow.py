@@ -1,7 +1,7 @@
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
-from models import AuthSession, PasswordResetToken, User
+from models import AuthSession, FollowedArtist, HistoryItem, Interaction, LikedTrack, PasswordResetToken, Playlist, PlaylistTrack, User
 from cleanup import cleanup_expired_auth_artifacts
 from mailer import mailer
 from security import hash_password, now_utc
@@ -203,6 +203,57 @@ def test_dev_login_is_disabled_when_debug_flag_off(client, monkeypatch):
     response = client.post("/auth/dev-login")
 
     assert response.status_code == 404
+
+
+def test_internal_demo_music_signal_reset_is_debug_only(client, db_session, monkeypatch):
+    user = User(
+        username="signal-user",
+        email="signals@example.com",
+        display_name="Signal User",
+        password_hash=hash_password("StrongPass123"),
+        joined_year=2026,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+
+    playlist = Playlist(user_id=user.id, name="Demo", description=None, gradient=1)
+    db_session.add(playlist)
+    db_session.commit()
+    db_session.refresh(playlist)
+    db_session.add_all(
+        [
+            LikedTrack(user_id=user.id, track_id=1),
+            HistoryItem(user_id=user.id, track_id=2),
+            FollowedArtist(user_id=user.id, artist_id=3),
+            PlaylistTrack(playlist_id=playlist.id, track_id=4, position=1),
+            Interaction(user_id=user.id, track_id=5, interaction_type="play", weight=1),
+        ]
+    )
+    db_session.commit()
+
+    response = client.post("/internal/demo/reset-music-signals")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["deletedLikes"] >= 1
+    assert payload["deletedHistoryItems"] >= 1
+    assert payload["deletedFollowedArtists"] >= 1
+    assert payload["deletedPlaylists"] >= 1
+    assert payload["deletedPlaylistTracks"] >= 1
+    assert payload["deletedInteractions"] >= 1
+    assert db_session.query(LikedTrack).count() == 0
+    assert db_session.query(HistoryItem).count() == 0
+    assert db_session.query(FollowedArtist).count() == 0
+    assert db_session.query(Playlist).count() == 0
+    assert db_session.query(PlaylistTrack).count() == 0
+    assert db_session.query(Interaction).count() == 0
+
+    from config import settings
+
+    monkeypatch.setattr(settings, "auth_debug_enabled", False)
+    disabled = client.post("/internal/demo/reset-music-signals")
+    assert disabled.status_code == 404
 
 
 def test_protected_endpoint_requires_access_token(client):
