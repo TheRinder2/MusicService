@@ -101,32 +101,3 @@ test_data/import/deezer_preview_catalog/
 ```
 
 `manifest.json` keeps source URLs and Deezer IDs for traceability. Use `--reuse-manifest` when you want to retry import without querying Deezer again.
-
-## Quick Internet Archive Test Import
-
-For a small legal smoke dataset without API keys, prepare a few Netlabels releases from Internet Archive:
-
-```bash
-python scripts/fetch_archive_demo_catalog.py --albums 3 --tracks-per-album 2 --max-audio-mb 4
-python scripts/import_music_library.py
-```
-
-If you want another batch without repeating the same popular releases:
-
-```bash
-python scripts/fetch_archive_demo_catalog.py --output-root test_data/import/archive_demo_page2 --albums 3 --tracks-per-album 2 --max-audio-mb 4 --page 2
-$env:IMPORT_ROOT="test_data/import/archive_demo_page2"
-python scripts/import_music_library.py
-```
-
-The script writes `licenses.json` next to the downloaded albums. Keep that file with the local demo media so every imported track can be traced back to its Internet Archive source and license URL.
-
-For a more convincing mixed demo catalog, use the genre preset. It fetches separate batches for Ambient, Electronic, Jazz, Rock, Hip-Hop, Instrumental, and Pop, then writes those genres into generated `album.json` files:
-
-```bash
-python scripts/fetch_archive_demo_catalog.py --preset mixed --output-root test_data/import/archive_demo_mixed --albums-per-genre 1 --tracks-per-album 2 --max-audio-mb 4
-$env:IMPORT_ROOT="test_data/import/archive_demo_mixed"
-python scripts/import_music_library.py
-```
-
-Increase `--albums-per-genre` to `2` or `3` for a larger diploma demo. Keep `--max-audio-mb` small enough that one album upload stays below the gateway upload limit.

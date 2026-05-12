@@ -178,17 +178,6 @@ VITE_API_URL=/api
 
 ## Работа с демо-данными
 
-### Повторная генерация данных
-
-```bash
-python scripts/seed_data.py
-```
-
-Также доступны Windows-обёртки:
-
-- `scripts/seed_data.ps1`
-- `scripts/seed_data.bat`
-
 ### Массовый импорт локальной музыки
 
 ```bash
