@@ -384,7 +384,7 @@ def _fit_clusters(matrix: np.ndarray) -> np.ndarray:
     return KMeans(n_clusters=cluster_count, n_init=10, random_state=42).fit_predict(matrix)
 
 
-def build_recommendation_model(user_signals: dict, tracks: list[dict]) -> RecommendationModel | None:
+def build_recommendation_model(user_signals: dict, tracks: list[dict], *, with_clusters: bool = True) -> RecommendationModel | None:
     if not tracks:
         return None
 
@@ -432,7 +432,7 @@ def build_recommendation_model(user_signals: dict, tracks: list[dict]) -> Recomm
         signal_count=signal_count,
         max_plays=max_plays,
         max_duration=max_duration,
-        cluster_labels=_fit_clusters(matrix),
+        cluster_labels=_fit_clusters(matrix) if with_clusters else np.zeros(len(tracks), dtype=int),
         audio_score_ranges=_audio_score_ranges(tracks),
     )
 
@@ -552,7 +552,7 @@ def _weighted_wave_sample(
 
 
 def generate_recommendations(user_signals: dict, tracks: list[dict], top_n: int = 12) -> list[dict]:
-    model = build_recommendation_model(user_signals, tracks)
+    model = build_recommendation_model(user_signals, tracks, with_clusters=False)
     if model is None:
         return []
 
@@ -578,7 +578,7 @@ def generate_recommendations(user_signals: dict, tracks: list[dict], top_n: int 
 def generate_wave(user_signals: dict, tracks: list[dict], mode: str | None = None, limit: int = 30, seed: int | None = None) -> dict:
     normalized_mode = normalize_mode(mode)
     resolved_seed = _wave_seed(seed)
-    model = build_recommendation_model(user_signals, tracks)
+    model = build_recommendation_model(user_signals, tracks, with_clusters=False)
     if model is None:
         return {
             "mode": normalized_mode,
@@ -590,10 +590,12 @@ def generate_wave(user_signals: dict, tracks: list[dict], mode: str | None = Non
     profile = WAVE_MODE_PROFILES[normalized_mode]
     similarities = _similarity_scores(model)
     excluded_ids = set(user_signals.get("likedTrackIds", [])) | set(user_signals.get("historyTrackIds", []))
-    cluster_by_track_id = {
-        _safe_int(track.get("id")): int(model.cluster_labels[index])
-        for index, track in enumerate(model.tracks)
-    }
+    genre_clusters: dict[str, int] = {}
+    cluster_by_track_id: dict[int, int] = {}
+    for track in model.tracks:
+        genre = _genre_key(track) or "unknown"
+        genre_clusters.setdefault(genre, len(genre_clusters))
+        cluster_by_track_id[_safe_int(track.get("id"))] = genre_clusters[genre]
     ranked: list[dict] = []
 
     for index, track in enumerate(model.tracks):
@@ -605,7 +607,7 @@ def generate_wave(user_signals: dict, tracks: list[dict], mode: str | None = Non
     return {
         "mode": normalized_mode,
         "tracks": diversified,
-        "modelInfo": _model_info(normalized_mode, model.signal_count, len(model.tracks), len(set(model.cluster_labels)), resolved_seed),
+        "modelInfo": _model_info(normalized_mode, model.signal_count, len(model.tracks), len(genre_clusters), resolved_seed),
     }
 
 
