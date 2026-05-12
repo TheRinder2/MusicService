@@ -360,7 +360,7 @@ def upsert_audio_features(db: Session, track: Track, payload: dict, error: str |
     }
     for source_field, model_field in field_map.items():
         setattr(features, model_field, float(payload.get(source_field, 0.0)))
-    features.analyzer_version = str(payload.get("analyzerVersion") or "audio-wave-v1")
+    features.analyzer_version = str(payload.get("analyzerVersion") or "audio-wave-v2")
     features.analyzed_at = datetime.utcnow()
     features.error = error
     return features

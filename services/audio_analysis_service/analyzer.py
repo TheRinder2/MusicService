@@ -57,31 +57,51 @@ def extract_audio_features(audio_bytes: bytes, suffix: str = ".mp3") -> dict:
     peak = float(np.max(np.abs(y))) if y.size else 0.0
     dynamic_range = float(peak / max(rms_mean, 1e-6))
 
+    loudness_drive = norm(rms_mean, 0.04, 0.28)
+    attack_drive = norm(onset_mean, 0.12, 1.7)
+    rhythm_drive = norm(rhythm_density, 1.2, 5.8)
+    rhythmic_activity = rhythm_drive * norm(onset_mean, 0.02, 0.28)
+    brightness_drive = norm(centroid, 1200, 5200)
+    noise_drive = norm(zcr, 0.04, 0.20)
     energy_level = clamp01(
-        norm(rms_mean, 0.012, 0.16) * 0.26
-        + norm(onset_mean, 0.08, 1.8) * 0.31
-        + norm(rhythm_density, 0.35, 4.2) * 0.28
-        + norm(centroid, 900, 4200) * 0.12
-        + norm(zcr, 0.025, 0.16) * 0.03
+        loudness_drive * 0.16
+        + attack_drive * 0.28
+        + rhythmic_activity * 0.36
+        + brightness_drive * 0.14
+        + noise_drive * 0.06
     )
-    tempo_energy = norm(tempo, 80, 180)
-    steadiness = 1.0 - clamp01(norm(rms_std, 0.01, 0.08) * 0.65 + norm(dynamic_range, 6, 22) * 0.35)
-    attack_penalty = norm(onset_mean, 0.12, 1.7)
-    rhythm_drive = norm(rhythm_density, 1.0, 4.0)
+    tempo_energy = norm(tempo, 95, 180)
+    steadiness = 1.0 - clamp01(norm(rms_std, 0.012, 0.09) * 0.68 + norm(dynamic_range, 5, 20) * 0.32)
+    low_onset = 1.0 - norm(onset_mean, 0.06, 0.6)
+    low_rhythm = 1.0 - rhythmic_activity
+    low_loudness = 1.0 - norm(rms_mean, 0.025, 0.18)
+    low_brightness = 1.0 - norm(centroid, 1000, 4200)
 
-    calm_score = clamp01(
-        (1.0 - energy_level) * 0.58
-        + steadiness * 0.16
-        + (1.0 - attack_penalty) * 0.08
-        + (1.0 - rhythm_drive) * 0.18
-    )
     energetic_score = clamp01(
-        energy_level * 0.74
-        + tempo_energy * 0.08
-        + norm(onset_mean, 0.15, 1.9) * 0.08
-        + rhythm_drive * 0.10
+        (energy_level**1.15) * 0.58
+        + tempo_energy * 0.10
+        + rhythmic_activity * 0.26
+        + attack_drive * 0.06
     )
-    focus_score = clamp01((1.0 - abs(energy_level - 0.46) / 0.46) * 0.58 + steadiness * 0.32 + (1.0 - norm(onset_mean, 1.8, 4.0)) * 0.10)
+    calm_raw = (
+        low_loudness * 0.22
+        + low_onset * 0.22
+        + low_rhythm * 0.18
+        + steadiness * 0.14
+        + low_brightness * 0.10
+        + (1.0 - energy_level) * 0.14
+        - rhythmic_activity * 0.09
+        - attack_drive * 0.04
+    )
+    calm_score = clamp01(0.05 + calm_raw * 1.03 - max(0.0, energetic_score - 0.62) * 0.22)
+    focus_energy_fit = 1.0 - clamp01(abs(energy_level - 0.42) / 0.42)
+    focus_rhythm_fit = 1.0 - clamp01(abs(rhythm_density - 1.4) / 2.5)
+    focus_score = clamp01(
+        focus_energy_fit * 0.36
+        + steadiness * 0.30
+        + (1.0 - norm(onset_mean, 1.4, 3.0)) * 0.17
+        + focus_rhythm_fit * 0.17
+    )
 
     return {
         "tempoBpm": round(tempo, 2),

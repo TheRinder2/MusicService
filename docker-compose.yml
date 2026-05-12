@@ -168,7 +168,7 @@ services:
       ALLOWED_ORIGINS: "*"
       MEDIA_BASE_URL: http://api-gateway
       MAX_AUDIO_SECONDS: 30
-      ANALYZER_VERSION: audio-wave-v1
+      ANALYZER_VERSION: audio-wave-v2
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:${AUDIO_ANALYSIS_SERVICE_PORT:-8003}/health"]
       interval: 10s

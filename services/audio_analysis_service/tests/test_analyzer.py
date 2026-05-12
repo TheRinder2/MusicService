@@ -26,7 +26,9 @@ def sine_wave(frequency: float, duration: float = 3.0, amplitude: float = 0.08, 
 
 def beat_wave(duration: float = 3.0, sample_rate: int = 22050) -> np.ndarray:
     y = np.zeros(int(sample_rate * duration))
-    click = np.hanning(420) * 0.95
+    rng = np.random.default_rng(17)
+    click = np.hanning(900) * np.sin(np.linspace(0, 22 * np.pi, 900)) * 0.45
+    click[:520] += np.hanning(520) * rng.uniform(-0.9, 0.9, 520)
     for beat in np.arange(0, duration, 0.25):
         start = int(beat * sample_rate)
         end = min(start + len(click), len(y))

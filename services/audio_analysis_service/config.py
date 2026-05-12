@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     allowed_origins: str = "*"
     media_base_url: str = "http://api-gateway"
     max_audio_seconds: int = 30
-    analyzer_version: str = "audio-wave-v1"
+    analyzer_version: str = "audio-wave-v2"
 
     model_config = SettingsConfigDict(
         env_file=".env",

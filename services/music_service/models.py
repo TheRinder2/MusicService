@@ -126,7 +126,7 @@ class TrackAudioFeatures(Base):
     calm_score: Mapped[float] = mapped_column(Float, default=0.0)
     energetic_score: Mapped[float] = mapped_column(Float, default=0.0)
     focus_score: Mapped[float] = mapped_column(Float, default=0.0)
-    analyzer_version: Mapped[str] = mapped_column(String(80), default="audio-wave-v1")
+    analyzer_version: Mapped[str] = mapped_column(String(80), default="audio-wave-v2")
     analyzed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, index=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
