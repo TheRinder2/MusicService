@@ -228,6 +228,26 @@ python scripts/analyze_audio_features.py --track-id 441 --force
 
 `audio-analysis-service` скачивает preview через `/media`, извлекает признаки через `librosa` и сохраняет в `music-service` scores `calmScore`, `energeticScore`, `focusScore`. Название трека, артист и альбом не используются для определения энергии; жанр остается только fallback для треков без анализа.
 
+### Графики для диплома
+
+Для разделов “Оценка качества рекомендаций” и “Оценка производительности, отказоустойчивости и масштабируемости” генерируются только два PNG:
+
+```bash
+python scripts/evaluate_recommendations.py --mode fixture --profiles all --output-dir artifacts/recommendation_evaluation
+python scripts/render_recommendation_evaluation_report.py --output-dir artifacts/recommendation_evaluation --base-url http://localhost/api
+```
+
+Если `system_metrics.json` уже есть и нужно только перерисовать PNG без новых HTTP-проб:
+
+```bash
+python scripts/render_recommendation_evaluation_report.py --output-dir artifacts/recommendation_evaluation --skip-system-probe
+```
+
+Итоговые файлы:
+
+- `artifacts/recommendation_evaluation/recommendation_quality.png`
+- `artifacts/recommendation_evaluation/system_quality.png`
+
 ## API по сервисам
 
 ### Music Service
