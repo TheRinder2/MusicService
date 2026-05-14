@@ -62,12 +62,6 @@ docker compose ps
 docker compose down
 ```
 
-Повторная генерация демо-данных:
-
-```bash
-python scripts/seed_data.py
-```
-
 Массовый импорт локальной музыки:
 
 ```bash

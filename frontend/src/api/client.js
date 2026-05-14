@@ -179,8 +179,8 @@ export const api = {
 	genres: () => request("/music/genres"),
 	search: (query, options = {}) => request(`/music/search?q=${encodeURIComponent(query)}`, options),
 	recommendations: (userId) => request(`/recommendations/${userId}`),
-	wave: (token, userId, mode, limit = 30) =>
-		request(`/recommendations/${userId}/wave?mode=${encodeURIComponent(mode)}&limit=${encodeURIComponent(limit)}`, {
+	wave: (token, userId, mode, limit = 30, seed = Date.now()) =>
+		request(`/recommendations/${userId}/wave?mode=${encodeURIComponent(mode)}&limit=${encodeURIComponent(limit)}&seed=${encodeURIComponent(seed)}`, {
 			headers: getAuthHeaders(token),
 		}),
 };

@@ -56,3 +56,6 @@ test_data/import/*
 !test_data/import/README.md
 !test_data/import/_example/
 !test_data/import/_example/**
+
+# Generated evaluation reports.
+artifacts/

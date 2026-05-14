@@ -26,6 +26,7 @@ services:
     volumes:
       - minio_data:/data
     ports:
+      - "9000:9000"
       - "9001:9001"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
@@ -78,11 +79,14 @@ services:
       ADMIN_TOKEN: ${MUSIC_ADMIN_TOKEN}
       JWT_SECRET: ${JWT_SECRET}
       USER_SERVICE_URL: http://${USER_SERVICE_HOST}
+      AUDIO_ANALYSIS_SERVICE_URL: http://audio-analysis-service:${AUDIO_ANALYSIS_SERVICE_PORT:-8003}
     depends_on:
       db:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+      audio-analysis-service:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:${MUSIC_SERVICE_PORT}/health"]
       interval: 10s
@@ -153,6 +157,24 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - app-network
+
+  audio-analysis-service:
+    build: ./services/audio_analysis_service
+    container_name: audio_analysis_service
+    environment:
+      PORT: ${AUDIO_ANALYSIS_SERVICE_PORT:-8003}
+      ALLOWED_ORIGINS: "*"
+      MEDIA_BASE_URL: http://api-gateway
+      MAX_AUDIO_SECONDS: 30
+      ANALYZER_VERSION: audio-wave-v2
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:${AUDIO_ANALYSIS_SERVICE_PORT:-8003}/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
     networks:
       - app-network
 

@@ -18,6 +18,7 @@ BeatQuest — музыкальный дипломный проект в форм
 - создавать и редактировать свои плейлисты
 - получать рекомендации на основе лайков, истории, подписок и популярности
 - запускать персональную “Волну” в режимах спокойной, бодрой, фокусной, исследовательской и знакомой очереди
+- использовать “Волну” с учетом анализа реального звучания трека, а не только жанра или названия
 
 ### Админ-панель
 
@@ -39,6 +40,7 @@ BeatQuest — музыкальный дипломный проект в форм
 - `music-service` — каталог музыки и административное управление контентом
 - `user-service` — пользователи, лайки, история, подписки, плейлисты, взаимодействия
 - `recommendation-service` — гибридные ML-рекомендации по каталогу и пользовательским сигналам
+- `audio-analysis-service` — offline-анализ звучания треков для режимов “Волны”
 - `db` — `PostgreSQL` c двумя базами: `beatquest_music` и `beatquest_users`
 - `minio` — S3-compatible storage для аудио и изображений
 - `minio-init` — инициализация bucket и публичного доступа к медиа
@@ -63,7 +65,8 @@ BeatQuest — музыкальный дипломный проект в форм
 ├─ services/
 │  ├─ music_service/            # каталог музыки + admin API
 │  ├─ user_service/             # пользователи и библиотека
-│  └─ recommendation_service/   # рекомендации
+│  ├─ recommendation_service/   # рекомендации
+│  └─ audio_analysis_service/   # анализ audio features для Волны
 ├─ test_data/                   # тестовые медиафайлы
 ├─ docker-compose.yml
 └─ README.md
@@ -97,6 +100,7 @@ docker compose up -d --build
 - Swagger `music-service`: `http://localhost/api/docs/music`
 - Swagger `user-service`: `http://localhost/api/docs/users`
 - Swagger `recommendation-service`: `http://localhost/api/docs/recommendations`
+- MinIO S3 API для локальных скриптов: `http://localhost:9000`
 - MinIO Console: `http://localhost:9001`
 - Mailpit Inbox: `http://localhost:8025`
 
@@ -114,6 +118,7 @@ USER_DATABASE_URL=postgresql://beatquest:beatquest_password@db:5432/beatquest_us
 MUSIC_SERVICE_PORT=8001
 USER_SERVICE_PORT=8002
 RECOMMENDATION_SERVICE_PORT=8000
+AUDIO_ANALYSIS_SERVICE_PORT=8003
 
 MUSIC_SERVICE_HOST=music-service:8001
 USER_SERVICE_HOST=user-service:8002
@@ -173,17 +178,6 @@ VITE_API_URL=/api
 
 ## Работа с демо-данными
 
-### Повторная генерация данных
-
-```bash
-python scripts/seed_data.py
-```
-
-Также доступны Windows-обёртки:
-
-- `scripts/seed_data.ps1`
-- `scripts/seed_data.bat`
-
 ### Массовый импорт локальной музыки
 
 ```bash
@@ -196,6 +190,63 @@ Windows-обёртки:
 - `scripts/import_music_library.bat`
 
 По умолчанию скрипт читает альбомы из `test_data/import`.
+
+### Demo-каталог из Deezer preview
+
+Для демонстрации “Волны” и ML-рекомендаций удобнее использовать много коротких реальных preview вместо нескольких тестовых файлов. Скрипт ниже собирает около 200 30-секундных превью из Deezer public API, скачивает обложки и импортирует треки через обычный admin API:
+
+```bash
+python scripts/reset_demo_music_catalog.py --confirm --delete-media --clear-user-signals
+python scripts/fetch_deezer_preview_catalog.py --limit 200 --import
+python scripts/analyze_audio_features.py --all
+python scripts/seed_demo_recommendation_signals.py --profile electro
+```
+
+Можно сменить профиль сигналов для проверки персонализации:
+
+```bash
+python scripts/reset_demo_music_catalog.py --confirm --clear-user-signals
+python scripts/seed_demo_recommendation_signals.py --profile rock
+```
+
+Скачанные preview и обложки пишутся в `test_data/import/deezer_preview_catalog`, эта папка ignored и не должна коммититься. Источник API: `https://developers.deezer.com/api`, список жанров: `https://api.deezer.com/genre`.
+
+### Анализ звучания для “Волны”
+
+После импорта каталога можно пересчитать audio features для всех треков. Это offline-действие: загрузка трека не блокируется анализом, а “Волна” использует готовые признаки, если они есть.
+
+```bash
+python scripts/analyze_audio_features.py --all
+python scripts/report_audio_features.py
+```
+
+Пересчет одного трека:
+
+```bash
+python scripts/analyze_audio_features.py --track-id 441 --force
+```
+
+`audio-analysis-service` скачивает preview через `/media`, извлекает признаки через `librosa` и сохраняет в `music-service` scores `calmScore`, `energeticScore`, `focusScore`. Название трека, артист и альбом не используются для определения энергии; жанр остается только fallback для треков без анализа.
+
+### Графики для диплома
+
+Для разделов “Оценка качества рекомендаций” и “Оценка производительности, отказоустойчивости и масштабируемости” генерируются только два PNG:
+
+```bash
+python scripts/evaluate_recommendations.py --mode fixture --profiles all --output-dir artifacts/recommendation_evaluation
+python scripts/render_recommendation_evaluation_report.py --output-dir artifacts/recommendation_evaluation --base-url http://localhost/api
+```
+
+Если `system_metrics.json` уже есть и нужно только перерисовать PNG без новых HTTP-проб:
+
+```bash
+python scripts/render_recommendation_evaluation_report.py --output-dir artifacts/recommendation_evaluation --skip-system-probe
+```
+
+Итоговые файлы:
+
+- `artifacts/recommendation_evaluation/recommendation_quality.png`
+- `artifacts/recommendation_evaluation/system_quality.png`
 
 ## API по сервисам
 
@@ -229,6 +280,8 @@ Windows-обёртки:
 - `DELETE /admin/genres/{genre_id}`
 - `POST /admin/upload-track`
 - `POST /admin/upload-album`
+- `POST /admin/tracks/{track_id}/analyze-audio`
+- `GET /admin/audio-analysis/overview`
 
 ### User Service
 
@@ -260,6 +313,7 @@ Windows-обёртки:
 - `GET /me/interactions`
 - `POST /me/interactions`
 - `GET /internal/users/{user_id}/signals`
+- `POST /internal/demo/reset-music-signals` — только при `AUTH_DEBUG_ENABLED=true`
 
 ### Recommendation Service
 
@@ -429,6 +483,7 @@ curl.exe -X POST "http://localhost/api/music/admin/upload-album" `
 - считает близость через cosine nearest neighbors
 - делает diversity reranking, чтобы очередь не забивалась одним артистом
 - для Волны применяет режимы `calm`, `energetic`, `focus`, `discovery`, `familiar`
+- при наличии `audioFeatures` использует `calmScore`, `energeticScore` и `focusScore` как главный сигнал настроения
 
 Runtime-рекомендации используют только внутренний каталог BeatQuest, чтобы все рекомендованные треки реально проигрывались через `/media`. Внешние датасеты используются для методологии и offline-экспериментов; подробнее см. `docs/recommendation-datasets.md`.
 
@@ -445,7 +500,8 @@ Runtime-рекомендации используют только внутре�
 Команды, которые имеет смысл прогонять локально:
 
 ```bash
-python -m compileall services/music_service services/user_service services/recommendation_service
+python -m compileall services/music_service services/user_service services/recommendation_service services/audio_analysis_service
+pytest services/audio_analysis_service
 npm.cmd run build --prefix frontend
 npm.cmd run build --prefix admin-panel
 docker compose up -d --build
