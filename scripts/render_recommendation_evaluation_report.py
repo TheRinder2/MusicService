@@ -16,6 +16,8 @@ DEFAULT_OUTPUT_DIR = ROOT_DIR / "artifacts" / "recommendation_evaluation"
 
 
 def load_payload(path: Path) -> dict:
+    if not path.exists():
+        raise SystemExit(f"Не найден {path}. Сначала запустите scripts/evaluate_recommendations.py.")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -69,11 +71,14 @@ def style_figure(fig: go.Figure) -> go.Figure:
 
 
 def write_png(fig: go.Figure, output_dir: Path, filename: str, *, width: int = 1400, height: int = 820) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
     style_figure(fig).write_image(output_dir / filename, width=width, height=height, scale=2)
 
 
 def render_recommendation_quality(payload: dict, output_dir: Path) -> None:
     rows = recommendation_quality_rows(payload)
+    if not rows:
+        raise SystemExit("В summary.json нет данных для графика качества рекомендаций.")
     labels = [row["label"].replace("\n", "<br>") for row in rows]
     values = [row["value"] for row in rows]
     baselines = [row["baseline"] for row in rows]
@@ -296,7 +301,9 @@ def build_report(output_dir: Path, base_url: str, skip_system_probe: bool) -> No
 
     render_recommendation_quality(payload, output_dir)
     system_metrics_path = output_dir / "system_metrics.json"
-    if skip_system_probe and system_metrics_path.exists():
+    if skip_system_probe:
+        if not system_metrics_path.exists():
+            raise SystemExit(f"Не найден {system_metrics_path}. Запустите renderer без --skip-system-probe.")
         system_metrics = json.loads(system_metrics_path.read_text(encoding="utf-8"))
     else:
         system_metrics = collect_system_metrics(base_url)

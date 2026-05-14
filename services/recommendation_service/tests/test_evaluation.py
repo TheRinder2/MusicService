@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 
 import evaluation
+import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 if str(ROOT_DIR) not in sys.path:
@@ -127,3 +128,21 @@ def test_report_renderer_writes_only_two_diploma_graphs(tmp_path, monkeypatch):
     assert (tmp_path / "system_quality.png").exists()
     assert (tmp_path / "system_metrics.json").exists()
     assert not (tmp_path / "report.html").exists()
+
+
+def test_report_renderer_requires_summary_json(tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        report_renderer.build_report(tmp_path, "http://localhost/api", skip_system_probe=True)
+
+    assert "summary.json" in str(exc.value)
+
+
+def test_report_renderer_requires_cached_system_metrics_when_skipping_probe(tmp_path):
+    tracks, users, labels = evaluation.fixture_dataset(["electro", "rock", "calm"])
+    payload = evaluation.evaluate_recommendations(tracks, users, top_k=10, seed=11, labels=labels, source="fixture")
+    write_outputs(payload, tmp_path)
+
+    with pytest.raises(SystemExit) as exc:
+        report_renderer.build_report(tmp_path, "http://localhost/api", skip_system_probe=True)
+
+    assert "system_metrics.json" in str(exc.value)
