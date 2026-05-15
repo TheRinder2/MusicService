@@ -23,7 +23,7 @@ export default function AuthModal({
 	error = '',
 	debugEnabled = false,
 }) {
-	const [loginEmail, setLoginEmail] = useState('demo@beatquest.local');
+	const [loginValue, setLoginValue] = useState('demo@beatquest.local');
 	const [loginPassword, setLoginPassword] = useState('demo12345');
 	const [registerForm, setRegisterForm] = useState({
 		displayName: '',
@@ -47,7 +47,7 @@ export default function AuthModal({
 		setNotice('');
 		try {
 			await onLogin({
-				email: loginEmail.trim(),
+				login: loginValue.trim(),
 				password: loginPassword,
 			});
 		} catch {
@@ -88,14 +88,15 @@ export default function AuthModal({
 				<span>Лайки, история, подписки и плейлисты доступны после входа</span>
 			</div>
 			<div className="modal-field">
-				<label className="modal-label">Email</label>
+				<label className="modal-label">Email или username</label>
 				<input
 					className="modal-input"
-					type="email"
-					value={loginEmail}
-					onChange={(event) => setLoginEmail(event.target.value)}
-					placeholder="listener@beatquest.local"
-					autoComplete="email"
+					name="login"
+					type="text"
+					value={loginValue}
+					onChange={(event) => setLoginValue(event.target.value)}
+					placeholder="listener@beatquest.local или listener"
+					autoComplete="username"
 					autoFocus
 				/>
 			</div>
@@ -103,6 +104,7 @@ export default function AuthModal({
 				<label className="modal-label">Пароль</label>
 				<input
 					className="modal-input"
+					name="password"
 					type="password"
 					value={loginPassword}
 					onChange={(event) => setLoginPassword(event.target.value)}
@@ -136,7 +138,7 @@ export default function AuthModal({
 						Быстрый dev-вход
 					</button>
 				)}
-				<button type="submit" className="modal-btn-primary" disabled={busy || !loginEmail.trim() || !loginPassword}>
+				<button type="submit" className="modal-btn-primary" disabled={busy || !loginValue.trim() || !loginPassword}>
 					{busy ? 'Входим...' : 'Войти'}
 				</button>
 			</div>
@@ -149,6 +151,7 @@ export default function AuthModal({
 				<label className="modal-label">Отображаемое имя</label>
 				<input
 					className="modal-input"
+					name="displayName"
 					type="text"
 					value={registerForm.displayName}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, displayName: event.target.value }))}
@@ -161,6 +164,7 @@ export default function AuthModal({
 				<label className="modal-label">Username</label>
 				<input
 					className="modal-input"
+					name="username"
 					type="text"
 					value={registerForm.username}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, username: event.target.value }))}
@@ -172,6 +176,7 @@ export default function AuthModal({
 				<label className="modal-label">Email</label>
 				<input
 					className="modal-input"
+					name="email"
 					type="email"
 					value={registerForm.email}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, email: event.target.value }))}
@@ -183,6 +188,7 @@ export default function AuthModal({
 				<label className="modal-label">Пароль</label>
 				<input
 					className="modal-input"
+					name="password"
 					type="password"
 					value={registerForm.password}
 					onChange={(event) => setRegisterForm((prev) => ({ ...prev, password: event.target.value }))}
@@ -219,6 +225,7 @@ export default function AuthModal({
 				<label className="modal-label">Email</label>
 				<input
 					className="modal-input"
+					name="email"
 					type="email"
 					value={resetEmail}
 					onChange={(event) => setResetEmail(event.target.value)}

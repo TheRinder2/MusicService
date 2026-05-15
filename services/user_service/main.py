@@ -4,7 +4,7 @@ import logging
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from config import settings
@@ -278,18 +278,22 @@ def health_check():
 
 @app.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    existing_user = db.execute(select(User).where((User.email == payload.email) | (User.username == payload.username))).scalar_one_or_none()
+    username = payload.username.strip()
+    email = payload.email.strip().lower()
+    existing_user = db.execute(
+        select(User).where((func.lower(User.email) == email) | (func.lower(User.username) == username.lower()))
+    ).scalar_one_or_none()
     if existing_user is not None:
         raise HTTPException(status_code=409, detail="Пользователь с таким email или именем пользователя уже существует")
 
     try:
-        validate_password_strength(payload.password, email=str(payload.email), username=payload.username)
+        validate_password_strength(payload.password, email=email, username=username)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     user = User(
-        username=payload.username,
-        email=str(payload.email),
+        username=username,
+        email=email,
         display_name=payload.displayName,
         password_hash=hash_password(payload.password),
         joined_year=2026,
@@ -303,12 +307,16 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
 @app.post("/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
+    login_value = payload.login.strip()
+    normalized_login = login_value.lower()
     check_rate_limit("login-ip", client_ip)
-    check_rate_limit("login-email", str(payload.email))
+    check_rate_limit("login-user", normalized_login)
 
-    user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
+    user = db.execute(
+        select(User).where((func.lower(User.email) == normalized_login) | (func.lower(User.username) == normalized_login))
+    ).scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Неверный email или пароль")
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
     return issue_auth_response(db, user, request, response)
 
 

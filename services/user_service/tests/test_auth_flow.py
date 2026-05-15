@@ -47,7 +47,7 @@ def register_user(client, *, email="alice@example.com", username="alice", passwo
 
 
 def login_user(client, *, email="alice@example.com", password="StrongPass123"):
-    response = client.post("/auth/login", json={"email": email, "password": password})
+    response = client.post("/auth/login", json={"login": email, "password": password})
     assert response.status_code == 200
     mirror_auth_cookies(client)
     return response
@@ -103,13 +103,41 @@ def test_internal_access_token_verifier_rejects_revoked_session(client):
 def test_login_rejects_invalid_credentials_without_revealing_email(client):
     register_user(client)
 
-    wrong_password = client.post("/auth/login", json={"email": "alice@example.com", "password": "wrong-password"})
-    unknown_email = client.post("/auth/login", json={"email": "nobody@example.com", "password": "wrong-password"})
+    wrong_password = client.post("/auth/login", json={"login": "alice@example.com", "password": "wrong-password"})
+    unknown_email = client.post("/auth/login", json={"login": "nobody@example.com", "password": "wrong-password"})
 
     assert wrong_password.status_code == 401
     assert unknown_email.status_code == 401
-    assert wrong_password.json()["detail"] == "Неверный email или пароль"
-    assert unknown_email.json()["detail"] == "Неверный email или пароль"
+    assert wrong_password.json()["detail"] == "Неверный логин или пароль"
+    assert unknown_email.json()["detail"] == "Неверный логин или пароль"
+
+
+def test_login_accepts_email_or_username(client):
+    register_user(client, email="alice@example.com", username="alice")
+
+    email_login = client.post("/auth/login", json={"login": "ALICE@example.com", "password": "StrongPass123"})
+    username_login = client.post("/auth/login", json={"login": "Alice", "password": "StrongPass123"})
+    legacy_email_login = client.post("/auth/login", json={"email": "alice@example.com", "password": "StrongPass123"})
+
+    assert email_login.status_code == 200
+    assert username_login.status_code == 200
+    assert legacy_email_login.status_code == 200
+
+
+def test_register_rejects_duplicate_username_ignoring_case(client):
+    register_user(client, email="alice@example.com", username="alice")
+
+    response = client.post(
+        "/auth/register",
+        json={
+            "username": "Alice",
+            "email": "second@example.com",
+            "password": "StrongPass123",
+            "displayName": "Second Alice",
+        },
+    )
+
+    assert response.status_code == 409
 
 
 def test_refresh_rotates_session_and_rejects_stale_refresh_token(client):
