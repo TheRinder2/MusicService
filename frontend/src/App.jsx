@@ -356,7 +356,7 @@ export default function App() {
 		setArtistApplication(application);
 		setArtistProfile(artistPortalProfile);
 
-		const recommendationResponse = await api.recommendations(me.id);
+		const recommendationResponse = await api.recommendations(token, me.id);
 		setRecommendations(recommendationResponse.recommendations ?? []);
 		return me;
 	}, [hydrateAndSetPlaylists]);
@@ -503,7 +503,7 @@ export default function App() {
 			}
 		} catch (error) {
 			clearPrivateData();
-			setBootstrapError(getErrorMessage(error, 'Не удалось загрузить данные'));
+			setBootstrapError(getErrorMessage(error, 'API недоступен или неверно настроен'));
 		} finally {
 			setIsBootstrapping(false);
 		}

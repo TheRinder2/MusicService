@@ -12,7 +12,10 @@ _tracks_cache_expires_at = 0.0
 
 async def get_user_signals(user_id: int) -> dict:
     async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(f"{settings.user_service_url}/internal/users/{user_id}/signals")
+        response = await client.get(
+            f"{settings.user_service_url}/internal/users/{user_id}/signals",
+            headers={"X-Internal-Service-Token": settings.internal_service_token},
+        )
         response.raise_for_status()
         return response.json()
 
@@ -36,6 +39,7 @@ async def verify_access_token(access_token: str) -> int:
         response = await client.post(
             f"{settings.user_service_url}/internal/auth/verify-access-token",
             json={"accessToken": access_token},
+            headers={"X-Internal-Service-Token": settings.internal_service_token},
         )
         response.raise_for_status()
         return int(response.json()["userId"])

@@ -1,0 +1,26 @@
+# Optional development-only API docs proxy.
+# Copy this file without the .example suffix only in local/dev environments.
+
+location /api/docs/music {
+    proxy_pass http://music_service/api/docs/music;
+}
+
+location /api/docs/music/ {
+    proxy_pass http://music_service/api/docs/music/;
+}
+
+location /api/docs/users {
+    proxy_pass http://user_service/api/docs/users;
+}
+
+location /api/docs/users/ {
+    proxy_pass http://user_service/api/docs/users/;
+}
+
+location /api/docs/recommendations {
+    proxy_pass http://recommendation_service/api/docs/recommendations;
+}
+
+location /api/docs/recommendations/ {
+    proxy_pass http://recommendation_service/api/docs/recommendations/;
+}

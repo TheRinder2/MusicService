@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
 from datetime import timedelta
+import hmac
 import logging
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from config import settings
@@ -227,6 +228,11 @@ def require_debug_auth_enabled() -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Не найдено")
 
 
+def require_internal_service_token(x_internal_service_token: str | None = Header(default=None)) -> None:
+    if not x_internal_service_token or not hmac.compare_digest(x_internal_service_token, settings.internal_service_token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal service token is invalid")
+
+
 def reset_music_signals(db: Session) -> InternalMusicSignalsResetResponse:
     deleted_playlist_tracks = db.query(PlaylistTrack).delete(synchronize_session=False)
     deleted_playlists = db.query(Playlist).delete(synchronize_session=False)
@@ -264,7 +270,7 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins.split(","),
+    allow_origins=settings.allowed_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -278,18 +284,22 @@ def health_check():
 
 @app.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    existing_user = db.execute(select(User).where((User.email == payload.email) | (User.username == payload.username))).scalar_one_or_none()
+    username = payload.username.strip()
+    email = payload.email.strip().lower()
+    existing_user = db.execute(
+        select(User).where((func.lower(User.email) == email) | (User.username == username))
+    ).scalar_one_or_none()
     if existing_user is not None:
         raise HTTPException(status_code=409, detail="Пользователь с таким email или именем пользователя уже существует")
 
     try:
-        validate_password_strength(payload.password, email=str(payload.email), username=payload.username)
+        validate_password_strength(payload.password, email=email, username=username)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     user = User(
-        username=payload.username,
-        email=str(payload.email),
+        username=username,
+        email=email,
         display_name=payload.displayName,
         password_hash=hash_password(payload.password),
         joined_year=2026,
@@ -303,12 +313,16 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
 @app.post("/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
+    login_value = payload.login.strip()
+    normalized_login = login_value.lower()
     check_rate_limit("login-ip", client_ip)
-    check_rate_limit("login-email", str(payload.email))
+    check_rate_limit("login-user", normalized_login)
 
-    user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
+    user = db.execute(
+        select(User).where((func.lower(User.email) == normalized_login) | (User.username == login_value))
+    ).scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Неверный email или пароль")
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
     return issue_auth_response(db, user, request, response)
 
 
@@ -650,7 +664,7 @@ def create_interaction(payload: InteractionCreateRequest, current_user: User = D
     )
 
 
-@app.get("/internal/users/{user_id}/signals", response_model=InternalUserSignalsResponse)
+@app.get("/internal/users/{user_id}/signals", response_model=InternalUserSignalsResponse, dependencies=[Depends(require_internal_service_token)])
 def get_internal_user_signals(user_id: int, db: Session = Depends(get_db)):
     liked_track_ids = db.execute(select(LikedTrack.track_id).where(LikedTrack.user_id == user_id)).scalars().all()
     history_track_ids = db.execute(
@@ -669,13 +683,13 @@ def get_internal_user_signals(user_id: int, db: Session = Depends(get_db)):
     )
 
 
-@app.post("/internal/demo/reset-music-signals", response_model=InternalMusicSignalsResetResponse)
+@app.post("/internal/demo/reset-music-signals", response_model=InternalMusicSignalsResetResponse, dependencies=[Depends(require_internal_service_token)])
 def reset_internal_demo_music_signals(db: Session = Depends(get_db)):
     require_debug_auth_enabled()
     return reset_music_signals(db)
 
 
-@app.post("/internal/auth/verify-access-token", response_model=InternalAccessTokenVerifyResponse)
+@app.post("/internal/auth/verify-access-token", response_model=InternalAccessTokenVerifyResponse, dependencies=[Depends(require_internal_service_token)])
 def verify_internal_access_token(payload: InternalAccessTokenVerifyRequest, db: Session = Depends(get_db)):
     token_payload = decode_token(payload.accessToken, expected_type="access")
     try:

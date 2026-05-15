@@ -3,8 +3,10 @@ import wave
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from analyzer import extract_audio_features
+from main import app
 
 
 def wav_bytes(samples: np.ndarray, sample_rate: int = 22050) -> bytes:
@@ -62,3 +64,28 @@ def test_mid_energy_stable_audio_scores_as_focus_candidate():
 def test_empty_audio_is_controlled_error():
     with pytest.raises(ValueError):
         extract_audio_features(b"", suffix=".wav")
+
+
+@pytest.mark.parametrize(
+    "audio_url",
+    [
+        "http://127.0.0.1/audio/song.mp3",
+        "http://169.254.169.254/latest/meta-data/song.mp3",
+        "http://10.0.0.5/audio/song.mp3",
+        "http://unknown.example/audio/song.mp3",
+        "file:///tmp/song.mp3",
+    ],
+)
+def test_analyze_rejects_untrusted_absolute_audio_urls(audio_url):
+    response = TestClient(app).post(
+        "/analyze",
+        json={
+            "trackId": 1,
+            "title": "Song",
+            "artist": "Artist",
+            "genre": "Rock",
+            "audioUrl": audio_url,
+        },
+    )
+
+    assert response.status_code == 422
