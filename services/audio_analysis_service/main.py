@@ -112,10 +112,10 @@ def analyze_track(payload: AnalyzeTrackRequest):
             audio_bytes = read_limited_response(response)
         features = extract_audio_features(audio_bytes, suffix=suffix_from_url(resolved_url))
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Audio media could not be fetched") from exc
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Audio analysis failed: {exc}") from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Audio analysis failed: {exc}") from exc
 
     return AudioFeaturesResponse(trackId=payload.trackId, **features)
