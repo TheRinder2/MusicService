@@ -26,6 +26,7 @@ services:
     volumes:
       - minio_data:/data
     ports:
+      - "9000:9000"
       - "9001:9001"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
@@ -67,9 +68,10 @@ services:
     build: ./services/music_service
     container_name: music_service
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: ${MUSIC_DATABASE_URL}
       PORT: ${MUSIC_SERVICE_PORT}
-      ALLOWED_ORIGINS: "*"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
       PUBLIC_MEDIA_BASE_URL: ${MINIO_PUBLIC_BASE_URL}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
@@ -77,12 +79,16 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET}
       ADMIN_TOKEN: ${MUSIC_ADMIN_TOKEN}
       JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-beatquest-dev-internal-token}
       USER_SERVICE_URL: http://${USER_SERVICE_HOST}
+      AUDIO_ANALYSIS_SERVICE_URL: http://audio-analysis-service:${AUDIO_ANALYSIS_SERVICE_PORT:-8003}
     depends_on:
       db:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+      audio-analysis-service:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:${MUSIC_SERVICE_PORT}/health"]
       interval: 10s
@@ -96,10 +102,12 @@ services:
     build: ./services/user_service
     container_name: user_service
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: ${USER_DATABASE_URL}
       PORT: ${USER_SERVICE_PORT}
-      ALLOWED_ORIGINS: "*"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
       JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-beatquest-dev-internal-token}
       ACCESS_TOKEN_TTL_MINUTES: ${ACCESS_TOKEN_TTL_MINUTES}
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS}
       RESET_TOKEN_TTL_MINUTES: ${RESET_TOKEN_TTL_MINUTES}
@@ -139,10 +147,12 @@ services:
     build: ./services/recommendation_service
     container_name: recommendation_service
     environment:
+      APP_ENV: ${APP_ENV:-development}
       USER_SERVICE_URL: http://${USER_SERVICE_HOST}
       MUSIC_SERVICE_URL: http://${MUSIC_SERVICE_HOST}
       PORT: ${RECOMMENDATION_SERVICE_PORT}
-      ALLOWED_ORIGINS: "*"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-beatquest-dev-internal-token}
     depends_on:
       music-service:
         condition: service_healthy
@@ -153,6 +163,27 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - app-network
+
+  audio-analysis-service:
+    build: ./services/audio_analysis_service
+    container_name: audio_analysis_service
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PORT: ${AUDIO_ANALYSIS_SERVICE_PORT:-8003}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://127.0.0.1}
+      MEDIA_BASE_URL: http://api-gateway
+      MEDIA_ALLOWED_HOSTS: ${MEDIA_ALLOWED_HOSTS:-api-gateway,minio}
+      MAX_AUDIO_BYTES: ${MAX_AUDIO_BYTES:-26214400}
+      MAX_AUDIO_SECONDS: 30
+      ANALYZER_VERSION: audio-wave-v2
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:${AUDIO_ANALYSIS_SERVICE_PORT:-8003}/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
     networks:
       - app-network
 

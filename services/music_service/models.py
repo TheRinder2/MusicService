@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -102,3 +102,32 @@ class Track(Base):
     artist: Mapped["Artist"] = relationship(back_populates="tracks")
     album: Mapped["Album"] = relationship(back_populates="tracks")
     genre: Mapped["Genre"] = relationship(back_populates="tracks")
+    audio_features: Mapped["TrackAudioFeatures | None"] = relationship(
+        back_populates="track",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+
+class TrackAudioFeatures(Base):
+    __tablename__ = "track_audio_features"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), unique=True, index=True)
+    tempo_bpm: Mapped[float] = mapped_column(Float, default=0.0)
+    rms_energy: Mapped[float] = mapped_column(Float, default=0.0)
+    loudness_proxy: Mapped[float] = mapped_column(Float, default=0.0)
+    spectral_centroid: Mapped[float] = mapped_column(Float, default=0.0)
+    spectral_bandwidth: Mapped[float] = mapped_column(Float, default=0.0)
+    zero_crossing_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    onset_strength: Mapped[float] = mapped_column(Float, default=0.0)
+    rhythm_density: Mapped[float] = mapped_column(Float, default=0.0)
+    dynamic_range: Mapped[float] = mapped_column(Float, default=0.0)
+    calm_score: Mapped[float] = mapped_column(Float, default=0.0)
+    energetic_score: Mapped[float] = mapped_column(Float, default=0.0)
+    focus_score: Mapped[float] = mapped_column(Float, default=0.0)
+    analyzer_version: Mapped[str] = mapped_column(String(80), default="audio-wave-v2")
+    analyzed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, index=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    track: Mapped["Track"] = relationship(back_populates="audio_features")

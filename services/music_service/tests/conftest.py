@@ -15,7 +15,7 @@ TEST_DB_PATH = Path(tempfile.gettempdir()) / "beatquest_music_service_test.sqlit
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH.as_posix()}"
 os.environ["ADMIN_TOKEN"] = "test-admin-token"
 os.environ["PUBLIC_MEDIA_BASE_URL"] = "/media"
-os.environ["JWT_SECRET"] = "test-jwt-secret"
+os.environ["JWT_SECRET"] = "test-music-service-jwt-secret-at-least-32-bytes"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,7 +45,7 @@ def client(uploaded_assets, monkeypatch):
     Base.metadata.create_all(bind=engine)
 
     def fake_verify_access_token(access_token: str) -> int:
-        payload = jwt.decode(access_token, "test-jwt-secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, "test-music-service-jwt-secret-at-least-32-bytes", algorithms=["HS256"])
         if payload.get("sid") == "revoked-session":
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
         return int(payload["sub"])

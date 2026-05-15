@@ -10,6 +10,9 @@ from database import SessionLocal
 from models import Artist, ArtistApplication
 
 
+TEST_JWT_SECRET = "test-music-service-jwt-secret-at-least-32-bytes"
+
+
 def auth_headers(user_id: int | str = 42, session_id: str = "test-session"):
     token = jwt.encode(
         {
@@ -19,7 +22,7 @@ def auth_headers(user_id: int | str = 42, session_id: str = "test-session"):
             "iat": datetime.utcnow(),
             "exp": datetime.utcnow() + timedelta(minutes=15),
         },
-        "test-jwt-secret",
+        TEST_JWT_SECRET,
         algorithm="HS256",
     )
     return {"Authorization": f"Bearer {token}"}

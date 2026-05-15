@@ -24,3 +24,22 @@ class TrackRecommendation(BaseModel):
 class RecommendationResponse(BaseModel):
     userId: int
     recommendations: list[TrackRecommendation]
+
+
+class WaveModelInfo(BaseModel):
+    algorithm: str
+    strategy: str | None = None
+    modeLabel: str
+    modeDescription: str
+    signalsUsed: list[str]
+    signalCount: int
+    catalogSize: int
+    clusterCount: int
+    seed: int | None = None
+
+
+class WaveResponse(BaseModel):
+    userId: int
+    mode: str
+    tracks: list[TrackRecommendation]
+    modelInfo: WaveModelInfo

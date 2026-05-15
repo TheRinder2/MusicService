@@ -45,7 +45,26 @@ async function request(path, options = {}) {
 			: payload?.detail ?? payload?.message ?? `Request failed: ${response.status}`;
 		throw new ApiError(message, response.status, payload);
 	}
+	if (typeof payload === "string") {
+		throw new ApiError("API вернул не JSON. Проверьте VITE_API_URL и доступность API Gateway.", response.status, payload);
+	}
 
+	return payload;
+}
+
+
+function expectArray(payload, label) {
+	if (!Array.isArray(payload)) {
+		throw new ApiError(`${label}: API вернул неверный формат данных`, 200, payload);
+	}
+	return payload;
+}
+
+
+function expectObject(payload, label) {
+	if (!payload || Array.isArray(payload) || typeof payload !== "object") {
+		throw new ApiError(`${label}: API вернул неверный формат данных`, 200, payload);
+	}
 	return payload;
 }
 
@@ -172,11 +191,15 @@ export const api = {
 			method: "DELETE",
 			headers: getAuthHeaders(token),
 		}),
-	musicHome: () => request("/music/home"),
-	tracks: (params = "", options = {}) => request(`/music/tracks${params ? `?${params}` : ""}`, options),
-	albums: (params = "") => request(`/music/albums${params ? `?${params}` : ""}`),
-	artists: (params = "") => request(`/music/artists${params ? `?${params}` : ""}`),
-	genres: () => request("/music/genres"),
+	musicHome: async () => expectObject(await request("/music/home"), "Главная"),
+	tracks: async (params = "", options = {}) => expectArray(await request(`/music/tracks${params ? `?${params}` : ""}`, options), "Треки"),
+	albums: async (params = "") => expectArray(await request(`/music/albums${params ? `?${params}` : ""}`), "Альбомы"),
+	artists: async (params = "") => expectArray(await request(`/music/artists${params ? `?${params}` : ""}`), "Артисты"),
+	genres: async () => expectArray(await request("/music/genres"), "Жанры"),
 	search: (query, options = {}) => request(`/music/search?q=${encodeURIComponent(query)}`, options),
-	recommendations: (userId) => request(`/recommendations/${userId}`),
+	recommendations: (token, userId) => request(`/recommendations/${userId}`, { headers: getAuthHeaders(token) }),
+	wave: (token, userId, mode, limit = 30, seed = Date.now()) =>
+		request(`/recommendations/${userId}/wave?mode=${encodeURIComponent(mode)}&limit=${encodeURIComponent(limit)}&seed=${encodeURIComponent(seed)}`, {
+			headers: getAuthHeaders(token),
+		}),
 };

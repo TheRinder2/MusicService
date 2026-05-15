@@ -4,6 +4,7 @@ import { SearchIcon, SunIcon, MoonIcon, PersonIcon, ChevronLeftIcon } from './Ic
 function getTitle(view, navData) {
 	switch (view) {
 		case 'home': return 'Главная';
+		case 'wave': return 'Волна';
 		case 'search': return 'Поиск';
 		case 'library': return 'Медиатека';
 		case 'profile': return 'Профиль';

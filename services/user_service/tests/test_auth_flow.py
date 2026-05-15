@@ -1,10 +1,11 @@
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
-from models import AuthSession, PasswordResetToken, User
+from models import AuthSession, FollowedArtist, HistoryItem, Interaction, LikedTrack, PasswordResetToken, Playlist, PlaylistTrack, User
 from cleanup import cleanup_expired_auth_artifacts
 from mailer import mailer
 from security import hash_password, now_utc
+from config import settings
 
 
 def csrf_headers(client):
@@ -31,6 +32,10 @@ def mirror_auth_cookies(client):
     return None
 
 
+def internal_headers():
+    return {"X-Internal-Service-Token": settings.internal_service_token}
+
+
 def register_user(client, *, email="alice@example.com", username="alice", password="StrongPass123"):
     response = client.post(
         "/auth/register",
@@ -47,7 +52,7 @@ def register_user(client, *, email="alice@example.com", username="alice", passwo
 
 
 def login_user(client, *, email="alice@example.com", password="StrongPass123"):
-    response = client.post("/auth/login", json={"email": email, "password": password})
+    response = client.post("/auth/login", json={"login": email, "password": password})
     assert response.status_code == 200
     mirror_auth_cookies(client)
     return response
@@ -76,11 +81,23 @@ def test_internal_access_token_verifier_accepts_active_session(client):
 
     verified = client.post(
         "/internal/auth/verify-access-token",
+        headers=internal_headers(),
         json={"accessToken": response.json()["accessToken"]},
     )
 
     assert verified.status_code == 200
     assert verified.json()["userId"] == response.json()["user"]["id"]
+
+
+def test_internal_access_token_verifier_requires_service_token(client):
+    response = register_user(client)
+
+    verified = client.post(
+        "/internal/auth/verify-access-token",
+        json={"accessToken": response.json()["accessToken"]},
+    )
+
+    assert verified.status_code == 403
 
 
 def test_internal_access_token_verifier_rejects_revoked_session(client):
@@ -94,6 +111,7 @@ def test_internal_access_token_verifier_rejects_revoked_session(client):
 
     verified = client.post(
         "/internal/auth/verify-access-token",
+        headers=internal_headers(),
         json={"accessToken": access_token},
     )
 
@@ -103,13 +121,53 @@ def test_internal_access_token_verifier_rejects_revoked_session(client):
 def test_login_rejects_invalid_credentials_without_revealing_email(client):
     register_user(client)
 
-    wrong_password = client.post("/auth/login", json={"email": "alice@example.com", "password": "wrong-password"})
-    unknown_email = client.post("/auth/login", json={"email": "nobody@example.com", "password": "wrong-password"})
+    wrong_password = client.post("/auth/login", json={"login": "alice@example.com", "password": "wrong-password"})
+    unknown_email = client.post("/auth/login", json={"login": "nobody@example.com", "password": "wrong-password"})
 
     assert wrong_password.status_code == 401
     assert unknown_email.status_code == 401
-    assert wrong_password.json()["detail"] == "Неверный email или пароль"
-    assert unknown_email.json()["detail"] == "Неверный email или пароль"
+    assert wrong_password.json()["detail"] == "Неверный логин или пароль"
+    assert unknown_email.json()["detail"] == "Неверный логин или пароль"
+
+
+def test_login_accepts_email_or_username(client):
+    register_user(client, email="alice@example.com", username="alice")
+
+    email_login = client.post("/auth/login", json={"login": "ALICE@example.com", "password": "StrongPass123"})
+    username_login = client.post("/auth/login", json={"login": "alice", "password": "StrongPass123"})
+    legacy_email_login = client.post("/auth/login", json={"email": "alice@example.com", "password": "StrongPass123"})
+
+    assert email_login.status_code == 200
+    assert username_login.status_code == 200
+    assert legacy_email_login.status_code == 200
+
+
+def test_usernames_are_case_sensitive(client):
+    register_user(client, email="alice@example.com", username="alice")
+
+    response = register_user(client, email="second@example.com", username="Alice")
+    wrong_case_login = client.post("/auth/login", json={"login": "ALICE", "password": "StrongPass123"})
+    exact_case_login = client.post("/auth/login", json={"login": "Alice", "password": "StrongPass123"})
+
+    assert response.json()["user"]["username"] == "Alice"
+    assert wrong_case_login.status_code == 401
+    assert exact_case_login.status_code == 200
+
+
+def test_register_rejects_exact_duplicate_username(client):
+    register_user(client, email="alice@example.com", username="alice")
+
+    response = client.post(
+        "/auth/register",
+        json={
+            "username": "alice",
+            "email": "second@example.com",
+            "password": "StrongPass123",
+            "displayName": "Second Alice",
+        },
+    )
+
+    assert response.status_code == 409
 
 
 def test_refresh_rotates_session_and_rejects_stale_refresh_token(client):
@@ -203,6 +261,57 @@ def test_dev_login_is_disabled_when_debug_flag_off(client, monkeypatch):
     response = client.post("/auth/dev-login")
 
     assert response.status_code == 404
+
+
+def test_internal_demo_music_signal_reset_is_debug_only(client, db_session, monkeypatch):
+    user = User(
+        username="signal-user",
+        email="signals@example.com",
+        display_name="Signal User",
+        password_hash=hash_password("StrongPass123"),
+        joined_year=2026,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+
+    playlist = Playlist(user_id=user.id, name="Demo", description=None, gradient=1)
+    db_session.add(playlist)
+    db_session.commit()
+    db_session.refresh(playlist)
+    db_session.add_all(
+        [
+            LikedTrack(user_id=user.id, track_id=1),
+            HistoryItem(user_id=user.id, track_id=2),
+            FollowedArtist(user_id=user.id, artist_id=3),
+            PlaylistTrack(playlist_id=playlist.id, track_id=4, position=1),
+            Interaction(user_id=user.id, track_id=5, interaction_type="play", weight=1),
+        ]
+    )
+    db_session.commit()
+
+    response = client.post("/internal/demo/reset-music-signals", headers=internal_headers())
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["deletedLikes"] >= 1
+    assert payload["deletedHistoryItems"] >= 1
+    assert payload["deletedFollowedArtists"] >= 1
+    assert payload["deletedPlaylists"] >= 1
+    assert payload["deletedPlaylistTracks"] >= 1
+    assert payload["deletedInteractions"] >= 1
+    assert db_session.query(LikedTrack).count() == 0
+    assert db_session.query(HistoryItem).count() == 0
+    assert db_session.query(FollowedArtist).count() == 0
+    assert db_session.query(Playlist).count() == 0
+    assert db_session.query(PlaylistTrack).count() == 0
+    assert db_session.query(Interaction).count() == 0
+
+    from config import settings
+
+    monkeypatch.setattr(settings, "auth_debug_enabled", False)
+    disabled = client.post("/internal/demo/reset-music-signals", headers=internal_headers())
+    assert disabled.status_code == 404
 
 
 def test_protected_endpoint_requires_access_token(client):

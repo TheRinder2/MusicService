@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, joinedload
 from config import settings
 from database import Base, SessionLocal, engine, get_db
 from media import detect_audio_duration, sanitize_slug, upload_binary
-from models import Album, Artist, ArtistApplication, ArtistMembership, Genre, Track
+from models import Album, Artist, ArtistApplication, ArtistMembership, Genre, Track, TrackAudioFeatures
 from schemas import (
     AdminAlbumOption,
     AdminAlbumUploadManifest,
@@ -32,6 +32,7 @@ from schemas import (
     AdminTrackListResponse,
     AdminTrackResponse,
     AdminTrackUpdateRequest,
+    AudioAnalysisOverviewResponse,
     AlbumResponse,
     ArtistApplicationCreateRequest,
     ArtistApplicationResponse,
@@ -40,6 +41,7 @@ from schemas import (
     GenreResponse,
     HomeResponse,
     SearchResponse,
+    TrackAudioFeaturesResponse,
     TrackResponse,
 )
 from seed import ensure_seed_data
@@ -98,6 +100,7 @@ def verify_access_token_with_user_service(access_token: str) -> int:
         response = httpx.post(
             f"{settings.user_service_url.rstrip('/')}/internal/auth/verify-access-token",
             json={"accessToken": access_token},
+            headers={"X-Internal-Service-Token": settings.internal_service_token},
             timeout=5.0,
         )
     except httpx.RequestError as exc:
@@ -154,6 +157,27 @@ def to_track_response(track: Track) -> TrackResponse:
         audioUrl=media_url(track.audio_path) or "",
         coverUrl=media_url(track.cover_path or track.album.cover_path),
         trackNumber=track.track_number,
+        audioFeatures=to_audio_features_response(track.audio_features) if track.audio_features else None,
+    )
+
+
+def to_audio_features_response(features: TrackAudioFeatures) -> TrackAudioFeaturesResponse:
+    return TrackAudioFeaturesResponse(
+        tempoBpm=features.tempo_bpm,
+        rmsEnergy=features.rms_energy,
+        loudnessProxy=features.loudness_proxy,
+        spectralCentroid=features.spectral_centroid,
+        spectralBandwidth=features.spectral_bandwidth,
+        zeroCrossingRate=features.zero_crossing_rate,
+        onsetStrength=features.onset_strength,
+        rhythmDensity=features.rhythm_density,
+        dynamicRange=features.dynamic_range,
+        calmScore=features.calm_score,
+        energeticScore=features.energetic_score,
+        focusScore=features.focus_score,
+        analyzerVersion=features.analyzer_version,
+        analyzedAt=features.analyzed_at,
+        error=features.error,
     )
 
 
@@ -239,6 +263,10 @@ def to_artist_profile_response(membership: ArtistMembership) -> ArtistProfileRes
     return ArtistProfileResponse(artist=to_artist_response(membership.artist), role=membership.role)
 
 
+def track_load_options():
+    return (joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre), joinedload(Track.audio_features))
+
+
 def normalize_required_text(value: str, field_name: str) -> str:
     normalized = value.strip()
     if not normalized:
@@ -309,6 +337,59 @@ def sync_track_sequence(db: Session) -> None:
     if is_sqlite_database():
         return
     db.execute(text("SELECT setval('tracks_id_seq', COALESCE((SELECT MAX(id) FROM tracks), 1))"))
+
+
+def upsert_audio_features(db: Session, track: Track, payload: dict, error: str | None = None) -> TrackAudioFeatures:
+    features = track.audio_features
+    if features is None:
+        features = TrackAudioFeatures(track_id=track.id)
+        db.add(features)
+
+    field_map = {
+        "tempoBpm": "tempo_bpm",
+        "rmsEnergy": "rms_energy",
+        "loudnessProxy": "loudness_proxy",
+        "spectralCentroid": "spectral_centroid",
+        "spectralBandwidth": "spectral_bandwidth",
+        "zeroCrossingRate": "zero_crossing_rate",
+        "onsetStrength": "onset_strength",
+        "rhythmDensity": "rhythm_density",
+        "dynamicRange": "dynamic_range",
+        "calmScore": "calm_score",
+        "energeticScore": "energetic_score",
+        "focusScore": "focus_score",
+    }
+    for source_field, model_field in field_map.items():
+        setattr(features, model_field, float(payload.get(source_field, 0.0)))
+    features.analyzer_version = str(payload.get("analyzerVersion") or "audio-wave-v2")
+    features.analyzed_at = datetime.utcnow()
+    features.error = error
+    return features
+
+
+def request_audio_analysis(track: Track) -> dict:
+    try:
+        response = httpx.post(
+            f"{settings.audio_analysis_service_url.rstrip('/')}/analyze",
+            json={
+                "trackId": track.id,
+                "title": track.title,
+                "artist": track.artist.name,
+                "genre": track.genre.name,
+                "audioUrl": media_url(track.audio_path) or "",
+            },
+            timeout=90.0,
+        )
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Audio analysis service is unavailable") from exc
+
+    if response.status_code >= 400:
+        try:
+            detail = response.json().get("detail", response.text)
+        except ValueError:
+            detail = response.text
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Audio analysis failed: {detail}")
+    return response.json()
 
 
 def get_or_create_genre(db: Session, genre_name: str, gradient: int, update_existing: bool = False) -> Genre:
@@ -882,7 +963,7 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins.split(","),
+    allow_origins=settings.allowed_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -948,7 +1029,7 @@ def list_tracks(
         .join(Track.artist)
         .join(Track.album)
         .join(Track.genre)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
     )
     stmt = apply_track_filters(stmt, genre, artist_id, album_id, None, parsed_ids, q)
     if sort == "title":
@@ -965,7 +1046,7 @@ def list_tracks(
 def get_track(track_id: int, db: Session = Depends(get_db)):
     track = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(Track.id == track_id)
     ).scalar_one_or_none()
     if track is None:
@@ -977,7 +1058,7 @@ def get_track(track_id: int, db: Session = Depends(get_db)):
 def get_home(db: Session = Depends(get_db)):
     top_tracks = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .order_by(Track.plays_count.desc())
         .limit(8)
     ).scalars().all()
@@ -1000,7 +1081,7 @@ def search_music(q: str = Query(min_length=1), limit: int = 8, db: Session = Dep
         .join(Track.artist)
         .join(Track.album)
         .join(Track.genre)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(or_(func.lower(Track.title).like(pattern), func.lower(Artist.name).like(pattern), func.lower(Album.title).like(pattern)))
         .order_by(Track.plays_count.desc())
         .limit(limit)
@@ -1118,7 +1199,7 @@ async def upload_artist_track(
 
     created_track = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(Track.id == track.id)
     ).scalar_one()
     return to_track_response(created_track)
@@ -1159,7 +1240,7 @@ async def upload_artist_album(
 
     created_tracks = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(Track.id.in_(created_track_ids))
         .order_by(Track.track_number.asc(), Track.id.asc())
     ).scalars().all()
@@ -1170,7 +1251,7 @@ async def upload_artist_album(
 def get_admin_overview(db: Session = Depends(get_db)):
     recent_tracks = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .order_by(Track.id.desc())
         .limit(6)
     ).scalars().all()
@@ -1211,6 +1292,45 @@ def get_admin_options(db: Session = Depends(get_db)):
         artists=[to_admin_artist_option(artist, album_count, track_count) for artist, album_count, track_count in artist_rows],
         albums=[to_admin_album_option(album, track_count) for album, track_count in album_rows],
     )
+
+
+@app.get("/admin/audio-analysis/overview", response_model=AudioAnalysisOverviewResponse, dependencies=[Depends(require_admin_token)])
+def get_audio_analysis_overview(db: Session = Depends(get_db)):
+    track_count = db.scalar(select(func.count(Track.id))) or 0
+    analyzed_count = db.scalar(select(func.count(TrackAudioFeatures.id)).where(TrackAudioFeatures.error.is_(None))) or 0
+    failed_count = db.scalar(select(func.count(TrackAudioFeatures.id)).where(TrackAudioFeatures.error.is_not(None))) or 0
+    return AudioAnalysisOverviewResponse(
+        trackCount=track_count,
+        analyzedCount=analyzed_count,
+        missingCount=max(0, track_count - analyzed_count - failed_count),
+        failedCount=failed_count,
+    )
+
+
+@app.post("/admin/tracks/{track_id}/analyze-audio", response_model=TrackAudioFeaturesResponse, dependencies=[Depends(require_admin_token)])
+def analyze_admin_track_audio(track_id: int, force: bool = False, db: Session = Depends(get_db)):
+    track = db.execute(
+        select(Track)
+        .options(*track_load_options())
+        .where(Track.id == track_id)
+    ).scalar_one_or_none()
+    if track is None:
+        raise HTTPException(status_code=404, detail="Track not found")
+    if track.audio_features is not None and track.audio_features.error is None and not force:
+        return to_audio_features_response(track.audio_features)
+
+    try:
+        payload = request_audio_analysis(track)
+    except HTTPException as exc:
+        features = upsert_audio_features(db, track, {}, error=str(exc.detail))
+        db.commit()
+        db.refresh(features)
+        raise
+
+    features = upsert_audio_features(db, track, payload)
+    db.commit()
+    db.refresh(features)
+    return to_audio_features_response(features)
 
 
 @app.get("/admin/artist-applications", response_model=list[ArtistApplicationResponse], dependencies=[Depends(require_admin_token)])
@@ -1302,7 +1422,7 @@ def list_admin_tracks(
         .join(Track.artist)
         .join(Track.album)
         .join(Track.genre)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
     )
     stmt = apply_track_filters(stmt, genre, artist_id, album_id, year, None, q)
     total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
@@ -1426,7 +1546,7 @@ def delete_admin_album(album_id: int, db: Session = Depends(get_db)):
 def update_admin_track(track_id: int, payload: AdminTrackUpdateRequest, db: Session = Depends(get_db)):
     track = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(Track.id == track_id)
     ).scalar_one_or_none()
     if track is None:
@@ -1463,7 +1583,7 @@ def update_admin_track(track_id: int, payload: AdminTrackUpdateRequest, db: Sess
 
     updated_track = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(Track.id == track_id)
     ).scalar_one()
     return to_admin_track_response(updated_track)
@@ -1515,7 +1635,7 @@ async def upload_track(
 
     created_track = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(Track.id == track.id)
     ).scalar_one()
     return to_track_response(created_track)
@@ -1555,7 +1675,7 @@ async def upload_album(
 
     created_tracks = db.execute(
         select(Track)
-        .options(joinedload(Track.artist), joinedload(Track.album), joinedload(Track.genre))
+        .options(*track_load_options())
         .where(Track.id.in_(created_track_ids))
         .order_by(Track.track_number.asc(), Track.id.asc())
     ).scalars().all()

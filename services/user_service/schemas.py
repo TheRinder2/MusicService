@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 # API payloads stay in one place so backend and frontend contracts evolve together.
@@ -12,7 +12,7 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: str
+    login: str = Field(validation_alias=AliasChoices("login", "email"), min_length=1)
     password: str
 
 
@@ -126,3 +126,12 @@ class InternalUserSignalsResponse(BaseModel):
     historyTrackIds: list[int]
     followedArtistIds: list[int]
     playlistTrackIds: list[int]
+
+
+class InternalMusicSignalsResetResponse(BaseModel):
+    deletedLikes: int
+    deletedHistoryItems: int
+    deletedFollowedArtists: int
+    deletedPlaylists: int
+    deletedPlaylistTracks: int
+    deletedInteractions: int
