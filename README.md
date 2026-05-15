@@ -97,9 +97,7 @@ docker compose up -d --build
 
 - пользовательский frontend: `http://localhost`
 - админ-панель: `http://localhost/admin/`
-- Swagger `music-service`: `http://localhost/api/docs/music`
-- Swagger `user-service`: `http://localhost/api/docs/users`
-- Swagger `recommendation-service`: `http://localhost/api/docs/recommendations`
+- Swagger через gateway по умолчанию закрыт; для локальной разработки можно временно подключить `nginx/conf.d/api_docs.dev.conf.example`
 - MinIO S3 API для локальных скриптов: `http://localhost:9000`
 - MinIO Console: `http://localhost:9001`
 - Mailpit Inbox: `http://localhost:8025`
@@ -109,11 +107,14 @@ docker compose up -d --build
 Основные переменные уже есть в `.env.example`.
 
 ```env
-POSTGRES_USER=beatquest
-POSTGRES_PASSWORD=beatquest_password
+APP_ENV=development
+ALLOWED_ORIGINS=http://localhost,http://127.0.0.1
 
-MUSIC_DATABASE_URL=postgresql://beatquest:beatquest_password@db:5432/beatquest_music
-USER_DATABASE_URL=postgresql://beatquest:beatquest_password@db:5432/beatquest_users
+POSTGRES_USER=beatquest
+POSTGRES_PASSWORD=change-me-postgres-password
+
+MUSIC_DATABASE_URL=postgresql://beatquest:change-me-postgres-password@db:5432/beatquest_music
+USER_DATABASE_URL=postgresql://beatquest:change-me-postgres-password@db:5432/beatquest_users
 
 MUSIC_SERVICE_PORT=8001
 USER_SERVICE_PORT=8002
@@ -122,14 +123,16 @@ AUDIO_ANALYSIS_SERVICE_PORT=8003
 
 MUSIC_SERVICE_HOST=music-service:8001
 USER_SERVICE_HOST=user-service:8002
+USER_SERVICE_URL=http://user-service:8002
 
 MINIO_ROOT_USER=beatquest
-MINIO_ROOT_PASSWORD=beatquestsecret
+MINIO_ROOT_PASSWORD=change-me-minio-password
 MINIO_BUCKET=beatquest-media
 MINIO_ENDPOINT=http://minio:9000
 MINIO_PUBLIC_BASE_URL=/media
 
-JWT_SECRET=beatquest-dev-secret
+JWT_SECRET=change-me-long-random-jwt-secret
+INTERNAL_SERVICE_TOKEN=change-me-long-random-internal-service-token
 ACCESS_TOKEN_TTL_MINUTES=15
 REFRESH_TOKEN_TTL_DAYS=30
 RESET_TOKEN_TTL_MINUTES=30
@@ -150,11 +153,16 @@ COOKIE_PATH=/api/users
 COOKIE_SAME_SITE=lax
 APP_BASE_URL=http://localhost
 DEMO_EMAIL=demo@beatquest.local
-DEMO_PASSWORD=demo12345
-MUSIC_ADMIN_TOKEN=beatquest-admin
+DEMO_PASSWORD=change-me-demo-password
+MUSIC_ADMIN_TOKEN=change-me-long-random-admin-token
+MEDIA_ALLOWED_HOSTS=api-gateway,minio
+MAX_AUDIO_BYTES=26214400
 
 VITE_API_URL=/api
+VITE_AUTH_DEBUG=false
 ```
+
+Для `APP_ENV=production` сервисы откажутся стартовать с dev-секретами, wildcard CORS и пустым `INTERNAL_SERVICE_TOKEN`.
 
 ## Демо-доступ
 
@@ -173,8 +181,8 @@ VITE_API_URL=/api
 
 - URL: `http://localhost/admin/`
 - заголовок для raw API: `X-Admin-Token`
-- значение по умолчанию: `beatquest-admin`
 - настраивается через `MUSIC_ADMIN_TOKEN`
+- в UI токен хранится только в памяти текущей вкладки и после refresh вводится заново
 
 ## Работа с демо-данными
 
@@ -312,14 +320,15 @@ python scripts/render_recommendation_evaluation_report.py --output-dir artifacts
 - `DELETE /me/playlists/{playlist_id}/tracks/{track_id}`
 - `GET /me/interactions`
 - `POST /me/interactions`
-- `GET /internal/users/{user_id}/signals`
-- `POST /internal/demo/reset-music-signals` — только при `AUTH_DEBUG_ENABLED=true`
+- `GET /internal/users/{user_id}/signals` — только с `X-Internal-Service-Token`
+- `POST /internal/demo/reset-music-signals` — только с `X-Internal-Service-Token` и при `AUTH_DEBUG_ENABLED=true`
+- `POST /internal/auth/verify-access-token` — только с `X-Internal-Service-Token`
 
 ### Recommendation Service
 
 - `GET /health`
-- `GET /recommendations/{user_id}`
-- `GET /recommendations/{user_id}/wave?mode=calm|energetic|focus|discovery|familiar&limit=30`
+- `GET /recommendations/{user_id}` — только для текущего пользователя с `Authorization: Bearer ...`
+- `GET /recommendations/{user_id}/wave?mode=calm|energetic|focus|discovery|familiar&limit=30` — только для текущего пользователя
 
 ## Как работает админская загрузка музыки
 
@@ -328,7 +337,7 @@ python scripts/render_recommendation_evaluation_report.py --output-dir artifacts
 ```http
 POST /api/music/admin/upload-track
 Content-Type: multipart/form-data
-X-Admin-Token: beatquest-admin
+X-Admin-Token: <MUSIC_ADMIN_TOKEN>
 ```
 
 ### Поддерживаемые поля формы
@@ -356,7 +365,7 @@ X-Admin-Token: beatquest-admin
 
 ```powershell
 curl.exe -X POST "http://localhost/api/music/admin/upload-track" `
-  -H "X-Admin-Token: beatquest-admin" `
+  -H "X-Admin-Token: <MUSIC_ADMIN_TOKEN>" `
   -F "title=My Real Track" `
   -F "artist_name=My Artist" `
   -F "album_title=My Album" `
@@ -373,7 +382,7 @@ curl.exe -X POST "http://localhost/api/music/admin/upload-track" `
 ```http
 POST /api/music/admin/upload-album
 Content-Type: multipart/form-data
-X-Admin-Token: beatquest-admin
+X-Admin-Token: <MUSIC_ADMIN_TOKEN>
 ```
 
 ### Поддерживаемые поля формы
@@ -434,7 +443,7 @@ test_data/import/
 
 ```powershell
 curl.exe -X POST "http://localhost/api/music/admin/upload-album" `
-  -H "X-Admin-Token: beatquest-admin" `
+  -H "X-Admin-Token: <MUSIC_ADMIN_TOKEN>" `
   -F "artist_name=My Artist" `
   -F "album_title=Night Sessions" `
   -F "genre_name=Electronic" `
@@ -501,6 +510,13 @@ Runtime-рекомендации используют только внутре�
 
 ```bash
 python -m compileall services/music_service services/user_service services/recommendation_service services/audio_analysis_service
+python -m pip install -r services/user_service/requirements-dev.txt
+python -m pip install -r services/music_service/requirements-dev.txt
+python -m pip install -r services/recommendation_service/requirements-dev.txt
+python -m pip install -r services/audio_analysis_service/requirements-dev.txt
+pytest services/user_service
+pytest services/music_service
+pytest services/recommendation_service
 pytest services/audio_analysis_service
 npm.cmd run build --prefix frontend
 npm.cmd run build --prefix admin-panel
