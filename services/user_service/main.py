@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 from datetime import timedelta
+import hmac
 import logging
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, selectinload
@@ -227,6 +228,11 @@ def require_debug_auth_enabled() -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Не найдено")
 
 
+def require_internal_service_token(x_internal_service_token: str | None = Header(default=None)) -> None:
+    if not x_internal_service_token or not hmac.compare_digest(x_internal_service_token, settings.internal_service_token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal service token is invalid")
+
+
 def reset_music_signals(db: Session) -> InternalMusicSignalsResetResponse:
     deleted_playlist_tracks = db.query(PlaylistTrack).delete(synchronize_session=False)
     deleted_playlists = db.query(Playlist).delete(synchronize_session=False)
@@ -264,7 +270,7 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins.split(","),
+    allow_origins=settings.allowed_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -281,7 +287,7 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
     username = payload.username.strip()
     email = payload.email.strip().lower()
     existing_user = db.execute(
-        select(User).where((func.lower(User.email) == email) | (func.lower(User.username) == username.lower()))
+        select(User).where((func.lower(User.email) == email) | (User.username == username))
     ).scalar_one_or_none()
     if existing_user is not None:
         raise HTTPException(status_code=409, detail="Пользователь с таким email или именем пользователя уже существует")
@@ -313,7 +319,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     check_rate_limit("login-user", normalized_login)
 
     user = db.execute(
-        select(User).where((func.lower(User.email) == normalized_login) | (func.lower(User.username) == normalized_login))
+        select(User).where((func.lower(User.email) == normalized_login) | (User.username == login_value))
     ).scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
@@ -658,7 +664,7 @@ def create_interaction(payload: InteractionCreateRequest, current_user: User = D
     )
 
 
-@app.get("/internal/users/{user_id}/signals", response_model=InternalUserSignalsResponse)
+@app.get("/internal/users/{user_id}/signals", response_model=InternalUserSignalsResponse, dependencies=[Depends(require_internal_service_token)])
 def get_internal_user_signals(user_id: int, db: Session = Depends(get_db)):
     liked_track_ids = db.execute(select(LikedTrack.track_id).where(LikedTrack.user_id == user_id)).scalars().all()
     history_track_ids = db.execute(
@@ -677,13 +683,13 @@ def get_internal_user_signals(user_id: int, db: Session = Depends(get_db)):
     )
 
 
-@app.post("/internal/demo/reset-music-signals", response_model=InternalMusicSignalsResetResponse)
+@app.post("/internal/demo/reset-music-signals", response_model=InternalMusicSignalsResetResponse, dependencies=[Depends(require_internal_service_token)])
 def reset_internal_demo_music_signals(db: Session = Depends(get_db)):
     require_debug_auth_enabled()
     return reset_music_signals(db)
 
 
-@app.post("/internal/auth/verify-access-token", response_model=InternalAccessTokenVerifyResponse)
+@app.post("/internal/auth/verify-access-token", response_model=InternalAccessTokenVerifyResponse, dependencies=[Depends(require_internal_service_token)])
 def verify_internal_access_token(payload: InternalAccessTokenVerifyRequest, db: Session = Depends(get_db)):
     token_payload = decode_token(payload.accessToken, expected_type="access")
     try:

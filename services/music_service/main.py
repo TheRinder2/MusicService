@@ -100,6 +100,7 @@ def verify_access_token_with_user_service(access_token: str) -> int:
         response = httpx.post(
             f"{settings.user_service_url.rstrip('/')}/internal/auth/verify-access-token",
             json={"accessToken": access_token},
+            headers={"X-Internal-Service-Token": settings.internal_service_token},
             timeout=5.0,
         )
     except httpx.RequestError as exc:
@@ -962,7 +963,7 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins.split(","),
+    allow_origins=settings.allowed_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

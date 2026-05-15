@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 const API_URL = (import.meta.env.VITE_ADMIN_API_URL || '/api/music').replace(/\/$/, '');
-const STORAGE_KEY = 'beatquest-admin-token';
 const TRACKS_PAGE_SIZE = 24;
 
 const emptyUploadForm = {
@@ -425,8 +424,8 @@ function AlbumImportTrackRow({ track, onChange }) {
 }
 
 export default function App() {
-	const [adminToken, setAdminToken] = useState(() => localStorage.getItem(STORAGE_KEY) ?? '');
-	const [tokenDraft, setTokenDraft] = useState(() => localStorage.getItem(STORAGE_KEY) ?? '');
+	const [adminToken, setAdminToken] = useState('');
+	const [tokenDraft, setTokenDraft] = useState('');
 	const [tokenError, setTokenError] = useState('');
 	const [isAuthenticating, setIsAuthenticating] = useState(false);
 
@@ -682,7 +681,6 @@ export default function App() {
 		setIsAuthenticating(true);
 		try {
 			await apiRequest('/admin/overview', tokenDraft);
-			localStorage.setItem(STORAGE_KEY, tokenDraft);
 			setAdminToken(tokenDraft);
 		} catch {
 			setTokenError('Токен не подошёл. Проверь `MUSIC_ADMIN_TOKEN` и попробуй ещё раз.');
@@ -692,7 +690,6 @@ export default function App() {
 	};
 
 	const handleLogout = () => {
-		localStorage.removeItem(STORAGE_KEY);
 		setAdminToken('');
 		setTokenDraft('');
 		setOverview(null);
@@ -1134,7 +1131,7 @@ export default function App() {
 						endpoint'ы и даёт быстрый доступ к трекам, артистам, альбомам и жанрам.
 					</p>
 					<form className="token-form" onSubmit={handleTokenSubmit}>
-						<Field label="Admin token" hint="По умолчанию значение берётся из `MUSIC_ADMIN_TOKEN` в `.env`.">
+						<Field label="Admin token" hint="Токен действует только в текущей вкладке и не сохраняется после обновления страницы.">
 							<input
 								className="text-input"
 								type="password"

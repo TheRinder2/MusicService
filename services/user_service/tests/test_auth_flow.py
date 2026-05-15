@@ -5,6 +5,7 @@ from models import AuthSession, FollowedArtist, HistoryItem, Interaction, LikedT
 from cleanup import cleanup_expired_auth_artifacts
 from mailer import mailer
 from security import hash_password, now_utc
+from config import settings
 
 
 def csrf_headers(client):
@@ -29,6 +30,10 @@ def get_test_cookie_paths(client, name):
 
 def mirror_auth_cookies(client):
     return None
+
+
+def internal_headers():
+    return {"X-Internal-Service-Token": settings.internal_service_token}
 
 
 def register_user(client, *, email="alice@example.com", username="alice", password="StrongPass123"):
@@ -76,11 +81,23 @@ def test_internal_access_token_verifier_accepts_active_session(client):
 
     verified = client.post(
         "/internal/auth/verify-access-token",
+        headers=internal_headers(),
         json={"accessToken": response.json()["accessToken"]},
     )
 
     assert verified.status_code == 200
     assert verified.json()["userId"] == response.json()["user"]["id"]
+
+
+def test_internal_access_token_verifier_requires_service_token(client):
+    response = register_user(client)
+
+    verified = client.post(
+        "/internal/auth/verify-access-token",
+        json={"accessToken": response.json()["accessToken"]},
+    )
+
+    assert verified.status_code == 403
 
 
 def test_internal_access_token_verifier_rejects_revoked_session(client):
@@ -94,6 +111,7 @@ def test_internal_access_token_verifier_rejects_revoked_session(client):
 
     verified = client.post(
         "/internal/auth/verify-access-token",
+        headers=internal_headers(),
         json={"accessToken": access_token},
     )
 
@@ -116,7 +134,7 @@ def test_login_accepts_email_or_username(client):
     register_user(client, email="alice@example.com", username="alice")
 
     email_login = client.post("/auth/login", json={"login": "ALICE@example.com", "password": "StrongPass123"})
-    username_login = client.post("/auth/login", json={"login": "Alice", "password": "StrongPass123"})
+    username_login = client.post("/auth/login", json={"login": "alice", "password": "StrongPass123"})
     legacy_email_login = client.post("/auth/login", json={"email": "alice@example.com", "password": "StrongPass123"})
 
     assert email_login.status_code == 200
@@ -124,13 +142,25 @@ def test_login_accepts_email_or_username(client):
     assert legacy_email_login.status_code == 200
 
 
-def test_register_rejects_duplicate_username_ignoring_case(client):
+def test_usernames_are_case_sensitive(client):
+    register_user(client, email="alice@example.com", username="alice")
+
+    response = register_user(client, email="second@example.com", username="Alice")
+    wrong_case_login = client.post("/auth/login", json={"login": "ALICE", "password": "StrongPass123"})
+    exact_case_login = client.post("/auth/login", json={"login": "Alice", "password": "StrongPass123"})
+
+    assert response.json()["user"]["username"] == "Alice"
+    assert wrong_case_login.status_code == 401
+    assert exact_case_login.status_code == 200
+
+
+def test_register_rejects_exact_duplicate_username(client):
     register_user(client, email="alice@example.com", username="alice")
 
     response = client.post(
         "/auth/register",
         json={
-            "username": "Alice",
+            "username": "alice",
             "email": "second@example.com",
             "password": "StrongPass123",
             "displayName": "Second Alice",
@@ -260,7 +290,7 @@ def test_internal_demo_music_signal_reset_is_debug_only(client, db_session, monk
     )
     db_session.commit()
 
-    response = client.post("/internal/demo/reset-music-signals")
+    response = client.post("/internal/demo/reset-music-signals", headers=internal_headers())
 
     assert response.status_code == 200
     payload = response.json()
@@ -280,7 +310,7 @@ def test_internal_demo_music_signal_reset_is_debug_only(client, db_session, monk
     from config import settings
 
     monkeypatch.setattr(settings, "auth_debug_enabled", False)
-    disabled = client.post("/internal/demo/reset-music-signals")
+    disabled = client.post("/internal/demo/reset-music-signals", headers=internal_headers())
     assert disabled.status_code == 404
 
 

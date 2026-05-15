@@ -12,6 +12,7 @@ TEST_DB_PATH = Path(tempfile.gettempdir()) / "beatquest_user_service_test.sqlite
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH.as_posix()}"
 os.environ["AUTH_DEBUG_ENABLED"] = "true"
 os.environ["MAIL_ENABLED"] = "false"
+os.environ["INTERNAL_SERVICE_TOKEN"] = "test-internal-token"
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["COOKIE_PATH"] = "/api/users"
 os.environ["CSRF_COOKIE_PATH"] = "/"
